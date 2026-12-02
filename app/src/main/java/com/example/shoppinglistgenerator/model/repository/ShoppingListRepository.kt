@@ -53,7 +53,9 @@ class ShoppingListRepository(
             .filter { it.isNotBlank() }
             .distinct()
         val sharedPantries = pantryRepository.getPantriesByIds(pantryIds).getOrDefault(emptyList())
-            .filter { pantry -> pantry.users.any { it.isNotBlank() && it != userId } }
+            // Csak az a kamra számít, aminek a felhasználó ténylegesen tagja (a user "pantries" tömbje
+            // elavult ID-kat is tartalmazhat), és van rajta kívül más tagja is
+            .filter { pantry -> userId in pantry.users && pantry.users.any { it.isNotBlank() && it != userId } }
         return listOf(ShoppingListOption.personal(userId)) +
                 sharedPantries.map { ShoppingListOption.pantry(it.pantryId, it.name) }
     }

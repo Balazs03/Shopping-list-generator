@@ -2,8 +2,11 @@ package com.example.shoppinglistgenerator.screen.pantryitems
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
@@ -25,10 +29,12 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -41,12 +47,15 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -62,8 +71,6 @@ import java.text.DecimalFormat
 fun PantryItemsScreen(
     pantryId: String,
     onBackClick: () -> Unit,
-    // Navigáció még nincs bekötve: szerkesztés és új tétel felvétele
-    onEditItemClick: (itemId: String) -> Unit,
     onAddItemClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PantryItemsViewModel = viewModel(key = pantryId) { PantryItemsViewModel(pantryId) }
@@ -71,6 +78,7 @@ fun PantryItemsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val deleteFailedMessage = stringResource(R.string.pantry_items_delete_failed)
+    val editFailedMessage = stringResource(R.string.pantry_items_edit_failed)
 
     LaunchedEffect(uiState.deleteFailed) {
         if (uiState.deleteFailed) {
@@ -79,11 +87,18 @@ fun PantryItemsScreen(
         }
     }
 
+    LaunchedEffect(uiState.editFailed) {
+        if (uiState.editFailed) {
+            snackbarHostState.showSnackbar(editFailedMessage)
+            viewModel.onEditErrorShown()
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         PantryItemsContent(
             uiState = uiState,
             onBackClick = onBackClick,
-            onEditItemClick = onEditItemClick,
+            onEditItemClick = viewModel::onEditRequest,
             onDeleteItemRequest = viewModel::onDeleteRequest,
             onAddItemClick = onAddItemClick
         )
@@ -100,6 +115,14 @@ fun PantryItemsScreen(
             onDismiss = viewModel::onDeleteDismiss
         )
     }
+
+    uiState.itemBeingEdited?.let { item ->
+        EditItemDialog(
+            item = item,
+            onSave = viewModel::onEditSave,
+            onDismiss = viewModel::onEditDismiss
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,7 +130,7 @@ fun PantryItemsScreen(
 fun PantryItemsContent(
     uiState: PantryItemsUiState,
     onBackClick: () -> Unit,
-    onEditItemClick: (String) -> Unit,
+    onEditItemClick: (ItemDto) -> Unit,
     onDeleteItemRequest: (ItemDto) -> Unit,
     onAddItemClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -229,7 +252,7 @@ private fun ItemsHeader(
 @Composable
 private fun ItemsCard(
     items: List<ItemDto>,
-    onEditItemClick: (String) -> Unit,
+    onEditItemClick: (ItemDto) -> Unit,
     onDeleteItemRequest: (ItemDto) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -243,7 +266,7 @@ private fun ItemsCard(
                 SwipeToDeleteRow(onDelete = { onDeleteItemRequest(item) }) {
                     ItemRow(
                         item = item,
-                        onClick = { onEditItemClick(item.itemId) }
+                        onClick = { onEditItemClick(item) }
                     )
                 }
                 if (index < items.lastIndex) {
@@ -367,6 +390,83 @@ private fun DeleteItemDialog(
         }
     )
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditItemDialog(
+    item: ItemDto,
+    onSave: (name: String, quantity: Double, unit: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    // Az item az azonosítója szerint kulcsolja az állapotot, így egy másik tétel friss értékekkel nyílik
+    var name by remember(item.itemId) { mutableStateOf(item.name) }
+    var quantityText by remember(item.itemId) { mutableStateOf(quantityFormat.format(item.quantity)) }
+    var unit by remember(item.itemId) { mutableStateOf(item.unit.ifBlank { "db" }) }
+
+    val quantity = quantityText.replace(',', '.').toDoubleOrNull()
+    // A kamrában a 0 is érvényes: azt jelenti, hogy elfogyott
+    val valid = name.isNotBlank() && quantity != null && quantity >= 0.0
+    val unitOptions = (UNIT_OPTIONS + unit).distinct()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pantry_items_edit_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.pantry_items_edit_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = quantityText,
+                    onValueChange = { new ->
+                        if (new.isEmpty() || new.matches(Regex("^\\d*([.,]\\d*)?$"))) quantityText = new
+                    },
+                    label = { Text(stringResource(R.string.pantry_items_edit_quantity)) },
+                    singleLine = true,
+                    isError = quantity == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = stringResource(R.string.pantry_items_edit_unit),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    unitOptions.forEach { option ->
+                        FilterChip(
+                            selected = option == unit,
+                            onClick = { unit = option },
+                            label = { Text(option) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { quantity?.let { onSave(name, it, unit) } },
+                enabled = valid
+            ) {
+                Text(stringResource(R.string.pantry_items_edit_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+// Ugyanazok a mértékegységek, mint az új tétel felvételénél
+private val UNIT_OPTIONS = listOf("l", "dl", "ml", "g", "kg", "db", "csomag", "üveg", "doboz")
 
 @Composable
 private fun CenteredBox(

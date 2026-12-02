@@ -49,9 +49,6 @@ fun AppNavHost(
                 onBackClick = { navController.popBackStack() },
                 onAddItemClick = {
                     navController.navigate(Screen.AddItemsPantry(pantryId = route.pantryId))
-                },
-                onEditItemClick = { itemId ->
-                    // TODO: Navigate to Edit Item Screen once available
                 }
             )
         }

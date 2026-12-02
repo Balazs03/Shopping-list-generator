@@ -53,6 +53,12 @@
     <string name="pantry_items_delete_title">Tétel törlése</string>
     <string name="pantry_items_delete_message">Biztosan törlöd a(z) „%1$s” tételt a kamrából?</string>
     <string name="pantry_items_delete_failed">Nem sikerült törölni a tételt.</string>
+    <string name="pantry_items_edit_title">Tétel szerkesztése</string>
+    <string name="pantry_items_edit_name">Név</string>
+    <string name="pantry_items_edit_quantity">Mennyiség</string>
+    <string name="pantry_items_edit_unit">Mértékegység</string>
+    <string name="pantry_items_edit_save">Mentés</string>
+    <string name="pantry_items_edit_failed">Nem sikerült menteni a tételt.</string>
     <string name="cancel">Mégse</string>
     <string name="close">Bezárás</string>
     <string name="retry">Újrapróbálom</string>
@@ -73,6 +79,7 @@
     <string name="cook_success">A hozzávalókat levontuk: %1$s</string>
     <string name="cook_success_with_list">Levontuk a hozzávalókat (%1$s), és %2$d hiányzó tételt felírtunk a bevásárlólistára.</string>
     <string name="cook_error_list">A hozzávalókat levontuk (%1$s), de a hiányzókat nem sikerült a bevásárlólistára tenni.</string>
+    <string name="cook_personal_list_name">Saját</string>
     <string name="cook_missing_to_list">A hiányzókat felírjuk a(z) %1$s bevásárlólistájára.</string>
     <string name="cook_add_to_list_button">Listára teszem</string>
     <string name="cook_error_no_pantry">Még nem tartozol egy kamrához sem.</string>

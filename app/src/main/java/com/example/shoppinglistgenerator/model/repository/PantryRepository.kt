@@ -178,18 +178,22 @@ open class PantryRepository(
         val pantryRef = pantryDoc.reference
         val userRef = db.collection("users").document(uid)
 
+        // A limithez a tényleges tagságokat számoljuk (amelyik kamra "users" listájában szerepel),
+        // nem a user dokumentum "pantries" tömbjét: abban elavult kamra ID-k is maradhatnak,
+        // ami miatt korábban tévesen "elérted a limitet" hibát kaptunk.
+        // (Lekérdezés tranzakción belül nem futtatható, ezért előtte ellenőrizzük.)
+        val membershipCount = collection.whereArrayContains("users", uid).get().await().size()
+
         db.runTransaction { transaction ->
             val pantry = transaction.get(pantryRef).toObject<PantryDto>()
                 ?: throw PantryJoinException.NotFound()
-            val userPantries = transaction.get(userRef).get("pantries") as? List<*> ?: emptyList<Any>()
 
-            if (uid in pantry.users || pantry.pantryId in userPantries) {
+            if (uid in pantry.users) {
                 throw PantryJoinException.AlreadyMember()
             }
-            // Limit ellenőrzés kiszedve/kikommentelve, mivel a UI már letiltja a gombot
-            // if (userPantries.size >= MAX_PANTRIES_PER_USER) {
-            //     throw PantryJoinException.LimitReached()
-            // }
+            if (membershipCount >= MAX_PANTRIES_PER_USER) {
+                throw PantryJoinException.LimitReached()
+            }
 
             transaction.update(pantryRef, "users", FieldValue.arrayUnion(uid))
             // merge: akkor is működjön, ha a user dokumentum még nem jött létre

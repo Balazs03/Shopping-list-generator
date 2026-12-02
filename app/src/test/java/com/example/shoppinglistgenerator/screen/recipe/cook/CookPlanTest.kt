@@ -1,6 +1,7 @@
 package com.example.shoppinglistgenerator.screen.recipe.cook
 
 import com.example.shoppinglistgenerator.model.Ingredient
+import com.example.shoppinglistgenerator.model.convertUnit
 import com.example.shoppinglistgenerator.model.dto.ItemDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
