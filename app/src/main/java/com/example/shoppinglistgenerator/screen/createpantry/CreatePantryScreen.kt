@@ -1,5 +1,6 @@
 package com.example.shoppinglistgenerator.screen.createpantry
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,12 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 
 @Composable
 fun CreatePantryScreen(
@@ -40,7 +44,6 @@ fun CreatePantryScreen(
         isLoading = uiState.isLoading,
         errorMessage = uiState.errorMessage,
         onPantryNameChange = viewModel::onPantryNameChange,
-        onJoinCodeChange = viewModel::onJoinCodeChange,
         onBackClick = onBackClick,
         onCreateClick = {
             viewModel.createSharedPantry(currentPantryCount)
@@ -51,11 +54,10 @@ fun CreatePantryScreen(
 @Composable
 fun CreatePantryContent(
     pantryName: String = "Otthoni kamra",
-    joinCode: String = "KERT26",
+    joinCode: String = "A7K9X2",
     isLoading: Boolean = false,
     errorMessage: String? = null,
     onPantryNameChange: (String) -> Unit = {},
-    onJoinCodeChange: (String) -> Unit = {},
     onBackClick: () -> Unit = {},
     onCreateClick: () -> Unit = {}
 ) {
@@ -65,6 +67,17 @@ fun CreatePantryContent(
     val textPrimary = Color(0xFF1E211D)
     val textSecondary = Color(0xFF5C615A)
     val borderLight = Color(0xFFE0E2D8)
+
+    val clipboardManager = LocalClipboardManager.current
+    var copiedRecently by remember { mutableStateOf(false) }
+    var isCodeVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedRecently) {
+        if (copiedRecently) {
+            delay(2000L)
+            copiedRecently = false
+        }
+    }
 
     Scaffold(
         containerColor = backgroundColor
@@ -98,7 +111,7 @@ fun CreatePantryContent(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Hozz létre egy kamrát, és a jelkóddal hívd meg azokat, akikkel közösen főztök.",
+                text = "Hozz létre egy kamrát, és az alábbi egyedi kóddal hívd meg azokat, akikkel közösen főztök.",
                 fontSize = 14.sp,
                 color = textSecondary,
                 lineHeight = 20.sp
@@ -132,20 +145,66 @@ fun CreatePantryContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            OutlinedTextField(
-                value = joinCode,
-                onValueChange = onJoinCodeChange,
-                label = { Text("Jelkód", fontSize = 12.sp) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+            // Generált jelkód kártya szem ikonnal és másolás ikonnal (szöveg nélkül)
+            Surface(
+                color = Color.White,
                 shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White,
-                    focusedBorderColor = greenButtonColor,
-                    unfocusedBorderColor = borderLight
-                )
-            )
+                border = BorderStroke(1.dp, borderLight),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val displayCode = if (isCodeVisible) joinCode else "•".repeat(joinCode.length.coerceAtLeast(6))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Generált jelkód",
+                            fontSize = 12.sp,
+                            color = textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = displayCode,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = greenButtonColor,
+                            letterSpacing = 2.sp
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconButton(
+                            onClick = { isCodeVisible = !isCodeVisible },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isCodeVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (isCodeVisible) "Jelkód elrejtése" else "Jelkód mutatása",
+                                tint = textSecondary
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(joinCode))
+                                copiedRecently = true
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (copiedRecently) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = "Másolás",
+                                tint = if (copiedRecently) greenButtonColor else textSecondary
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 

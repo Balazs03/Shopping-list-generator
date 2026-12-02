@@ -24,15 +24,22 @@ class CreatePantryViewModel(
     private val authRepository: AuthRepository = AuthRepository()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CreatePantryUiState())
+    private val _uiState = MutableStateFlow(
+        CreatePantryUiState(joinCode = generateJoinCode())
+    )
     val uiState: StateFlow<CreatePantryUiState> = _uiState.asStateFlow()
+
+    private fun generateJoinCode(): String {
+        val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        return (1..6).map { chars.random() }.joinToString("")
+    }
 
     fun onPantryNameChange(newName: String) {
         _uiState.update { it.copy(pantryName = newName, errorMessage = null) }
     }
 
-    fun onJoinCodeChange(newCode: String) {
-        _uiState.update { it.copy(joinCode = newCode, errorMessage = null) }
+    fun regenerateJoinCode() {
+        _uiState.update { it.copy(joinCode = generateJoinCode(), errorMessage = null) }
     }
 
     fun createSharedPantry(currentPantryCount: Int = 1) {
