@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
+import com.example.shoppinglistgenerator.screen.components.ChoiceOptionCard
 
 /**
  * Egyetlen bevásárlólista, ami a saját és a kamra tételeit együtt mutatja, mindegyiken
@@ -305,22 +307,32 @@ fun ShoppingListDetailScreen(
     }
 
     if (showRecipeTargetDialog) {
+        // Ugyanolyan felépítés, mint az "Elkészítem" kamraválasztója
         AlertDialog(
             onDismissRequest = { showRecipeTargetDialog = false },
-            containerColor = ShoppingListColors.Surface,
-            title = { Text("Melyik listára kerüljenek?", fontWeight = FontWeight.SemiBold) },
+            icon = { Icon(imageVector = Icons.Outlined.ShoppingCart, contentDescription = null) },
+            title = { Text("Melyik listára kerüljenek?") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "A kiválasztott receptek hiányzó alapanyagait erre a listára írjuk fel.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     state.lists.forEach { list ->
-                        TextButton(
+                        ChoiceOptionCard(
+                            title = list.name,
+                            subtitle = if (list.isPersonal) {
+                                "Saját lista · csak te látod"
+                            } else {
+                                "Közös lista · a kamra minden tagja látja"
+                            },
+                            isPersonal = list.isPersonal,
                             onClick = {
                                 showRecipeTargetDialog = false
                                 onAddFromRecipesClick(list.pantryId)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(list.name, color = ShoppingListColors.Primary)
-                        }
+                            }
+                        )
                     }
                 }
             },

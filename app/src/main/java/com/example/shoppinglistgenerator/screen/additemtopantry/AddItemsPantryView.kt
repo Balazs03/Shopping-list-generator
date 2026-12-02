@@ -70,7 +70,7 @@ import com.example.shoppinglistgenerator.screen.theme.BorderLightColor
 fun AddItemsPantryView(
     modifier: Modifier = Modifier,
     viewModel: AddItemsPantryViewModel = viewModel(),
-    currentPantryId: String = "otthoni",
+    currentPantryId: String = "",
     onBackClick: () -> Unit = {},
     onItemAdded: () -> Unit = {}
 ) {
@@ -299,7 +299,7 @@ fun AddItemsPantryContent(
 
             // Dinamikus tájékoztató szöveg a kiválasztott kamráról
             Text(
-                text = "Az ${uiState.selectedPantryName} kamrába kerül.",
+                text = "Ide kerül: ${uiState.selectedPantryName}",
                 fontSize = 13.sp,
                 color = TextMutedColor,
                 modifier = Modifier.padding(bottom = 24.dp)
@@ -384,7 +384,7 @@ fun AddItemsPantryContent(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Az ${uiState.selectedPantryName} kamra minden tagja láthatja és szerkesztheti ezt az alapanyagot. A készlet nem változik automatikusan főzéskor.",
+                            text = "A(z) ${uiState.selectedPantryName} minden tagja láthatja és szerkesztheti ezt az alapanyagot. A készlet nem változik automatikusan főzéskor.",
                             fontSize = 13.sp,
                             color = Color(0xFF4A564B),
                             lineHeight = 18.sp

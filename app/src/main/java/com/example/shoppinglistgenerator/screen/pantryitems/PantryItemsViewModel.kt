@@ -22,7 +22,10 @@ data class PantryItemsUiState(
     val loadFailed: Boolean = false,
     // A törlés megerősítésére váró tétel (ilyenkor látszik a dialógus)
     val itemPendingDelete: ItemDto? = null,
-    val deleteFailed: Boolean = false
+    val deleteFailed: Boolean = false,
+    // A szerkesztés alatt álló tétel (ilyenkor látszik a szerkesztő dialógus)
+    val itemBeingEdited: ItemDto? = null,
+    val editFailed: Boolean = false
 )
 
 class PantryItemsViewModel(
@@ -74,5 +77,30 @@ class PantryItemsViewModel(
 
     fun onDeleteErrorShown() {
         _uiState.update { it.copy(deleteFailed = false) }
+    }
+
+    fun onEditRequest(item: ItemDto) {
+        _uiState.update { it.copy(itemBeingEdited = item) }
+    }
+
+    fun onEditDismiss() {
+        _uiState.update { it.copy(itemBeingEdited = null) }
+    }
+
+    fun onEditSave(name: String, quantity: Double, unit: String) {
+        val item = _uiState.value.itemBeingEdited ?: return
+        val trimmedName = name.trim()
+        if (trimmedName.isBlank() || quantity < 0.0) return
+        _uiState.update { it.copy(itemBeingEdited = null) }
+        viewModelScope.launch {
+            // A lista a snapshot listener miatt magától frissül sikeres mentés után
+            itemRepository.updateItem(item.itemId, trimmedName, quantity, unit).onFailure {
+                _uiState.update { it.copy(editFailed = true) }
+            }
+        }
+    }
+
+    fun onEditErrorShown() {
+        _uiState.update { it.copy(editFailed = false) }
     }
 }

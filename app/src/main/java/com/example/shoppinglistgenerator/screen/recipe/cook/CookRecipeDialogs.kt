@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.shoppinglistgenerator.R
 import com.example.shoppinglistgenerator.model.dto.ItemDto
 import com.example.shoppinglistgenerator.model.dto.PantryDto
+import com.example.shoppinglistgenerator.screen.components.ChoiceOptionCard
 import com.example.shoppinglistgenerator.screen.theme.ShoppingListGeneratorTheme
 import java.text.DecimalFormat
 
@@ -87,7 +88,7 @@ fun CookRecipeOverlay(
         )
         is CookStep.Confirm -> ConfirmCookDialog(
             pantryName = step.pantry.name,
-            listName = step.pantry.name,
+            listName = step.pantry.listName(),
             plan = step.plan,
             isSaving = false,
             onConfirm = viewModel::onConfirm,
@@ -95,7 +96,7 @@ fun CookRecipeOverlay(
         )
         is CookStep.Saving -> ConfirmCookDialog(
             pantryName = step.pantry.name,
-            listName = step.pantry.name,
+            listName = step.pantry.listName(),
             plan = step.plan,
             isSaving = true,
             onConfirm = {},
@@ -145,63 +146,25 @@ private fun PantryOptionCard(
     onClick: () -> Unit
 ) {
     val isPersonal = pantry.isPersonal()
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isPersonal) Icons.Outlined.Person else Icons.Outlined.Groups,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = pantry.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isPersonal) {
-                        stringResource(R.string.cook_pantry_personal)
-                    } else {
-                        stringResource(R.string.cook_pantry_members, pantry.users.size)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    ChoiceOptionCard(
+        title = pantry.name,
+        subtitle = if (isPersonal) {
+            stringResource(R.string.cook_pantry_personal)
+        } else {
+            stringResource(R.string.cook_pantry_members, pantry.users.size)
+        },
+        isPersonal = isPersonal,
+        onClick = onClick
+    )
 }
 
 // Saját kamra: alapértelmezett személyes kamra, vagy egyszerűen csak egy tagja van
 private fun PantryDto.isPersonal() = isPersonalPantry()
+
+// A hiányzók célja: saját kamránál a "Saját" lista, közös kamránál a kamra közös listája
+@Composable
+private fun PantryDto.listName(): String =
+    if (isPersonal()) stringResource(R.string.cook_personal_list_name) else name
 
 @Composable
 private fun ConfirmCookDialog(

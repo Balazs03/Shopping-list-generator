@@ -1,10 +1,12 @@
 package com.example.shoppinglistgenerator.screen.additemtopantry
 
 import com.example.shoppinglistgenerator.model.dto.ItemDto
+import com.example.shoppinglistgenerator.model.dto.PantryDto
 import com.example.shoppinglistgenerator.model.repository.ItemRepository
 import com.example.shoppinglistgenerator.screen.additemtopantrytopantry.AddItemsPantryViewModel
 import com.example.shoppinglistgenerator.screen.additemtopantrytopantry.PantryOption
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -41,8 +43,43 @@ class AddItemsPantryViewModelTest {
         fakeItemRepository = FakeItemRepository()
         viewModel = AddItemsPantryViewModel(
             itemRepository = fakeItemRepository,
-            currentPantryId = "otthoni",
+            currentUserId = { "user-1" },
+            observePantries = { flowOf(listOf(personalPantry, sharedPantry)) }
         )
+    }
+
+    @Test
+    fun init_loadsRealPantries_andSelectsFirst() {
+        val state = viewModel.uiState.value
+        assertEquals(listOf("p-sajat", "p-kozos"), state.availablePantries.map { it.id })
+        assertEquals("p-sajat", state.selectedPantryId)
+        assertEquals("Saját kamra", state.selectedPantryName)
+        assertTrue(state.availablePantries.single { it.id == "p-kozos" }.isShared)
+    }
+
+    @Test
+    fun updateCurrentPantry_showsNameInsteadOfId() {
+        viewModel.updateCurrentPantry("p-kozos")
+        assertEquals("p-kozos", viewModel.uiState.value.selectedPantryId)
+        assertEquals("Közös", viewModel.uiState.value.selectedPantryName)
+    }
+
+    @Test
+    fun createItem_withoutPantry_showsErrorAndDoesNotCallRepository() {
+        val vm = AddItemsPantryViewModel(
+            itemRepository = fakeItemRepository,
+            currentUserId = { "user-1" },
+            observePantries = { flowOf(emptyList()) }
+        )
+        vm.onNameChanged("Tej")
+        vm.createItem()
+        assertTrue(fakeItemRepository.createdItems.isEmpty())
+        assertEquals("Válassz kamrát!", vm.uiState.value.errorMessage)
+    }
+
+    private companion object {
+        val personalPantry = PantryDto(pantryId = "p-sajat", name = "Saját kamra", users = listOf("user-1"))
+        val sharedPantry = PantryDto(pantryId = "p-kozos", name = "Közös", users = listOf("user-1", "user-2"))
     }
 
     @After

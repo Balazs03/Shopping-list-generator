@@ -1,6 +1,7 @@
 package com.example.shoppinglistgenerator.model.repository
 
 import com.example.shoppinglistgenerator.model.dto.ItemDto
+import com.example.shoppinglistgenerator.model.findPantryItemMerge
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
@@ -57,8 +58,23 @@ open class ItemRepository(
     /**
      * Létrehoz egy új alapanyagot a Firestore-ban, és beállítja annak kamra azonosítóját (pantry),
      * valamint hozzáadja az elem ID-ját a kamra (pantry) items tömbjéhez.
+     *
+     * Ha a kamrában már van azonos nevű, átváltható mértékegységű tétel, nem jön létre új:
+     * a mennyiség a meglévőhöz adódik (a meglévő egységében), és a meglévő ID-ja a visszatérési érték.
+     * Ha a kamra tételei nem olvashatók (pl. offline), összevonás nélkül új tétel jön létre.
      */
     open suspend fun createItem(item: ItemDto): Result<String> = runCatching {
+        if (item.pantry.isNotBlank()) {
+            val existing = getItemsByPantry(item.pantry).getOrDefault(emptyList())
+            val merge = findPantryItemMerge(existing, item.name, item.quantity, item.unit)
+            if (merge != null) {
+                collection.document(merge.target.itemId)
+                    .update("quantity", FieldValue.increment(merge.addedQuantity))
+                    .await()
+                return@runCatching merge.target.itemId
+            }
+        }
+
         val docRef = collection.document()
         val newItem = item.copy(itemId = docRef.id)
         docRef.set(newItem).await()

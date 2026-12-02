@@ -66,7 +66,10 @@ class CookRecipeViewModel(
             val pantries = runCatching {
                 val uid = authRepository.ensureAuthenticated()
                 val pantryIds = userRepository.getUser(uid).getOrThrow()?.pantries.orEmpty()
-                pantryRepository.getPantriesByIds(pantryIds).getOrThrow()
+                // A user dokumentum "pantries" tömbje elavult ID-kat is tartalmazhat; a kamrák
+                // képernyőjéhez hasonlóan csak azok számítanak, amelyeknek ténylegesen tagja
+                pantryRepository.getPantriesByIds(pantryIds.distinct()).getOrThrow()
+                    .filter { uid in it.users }
             }.getOrElse { error ->
                 Log.e(TAG, "Kamrák betöltése sikertelen", error)
                 showMessage(R.string.cook_error_generic)
@@ -107,11 +110,19 @@ class CookRecipeViewModel(
                 return@launch
             }
 
-            // 2. A hiányzók mindig a kiválasztott kamra bevásárlólistájára (a Saját kamránál is)
+            // 2. A hiányzók a kiválasztott kamra bevásárlólistájára. Az a kamra, aminek a
+            //    felhasználón kívül nincs más tagja, a saját kamrája: annak nincs külön listája
+            //    (ShoppingListRepository.getAvailableLists), ezért oda a "Saját" lista felel meg.
             runCatching {
                 val uid = authRepository.ensureAuthenticated()
+                // Ugyanaz a szabály, mint a dialógusban (isPersonalPantry), hogy a kiírt lista egyezzen
+                val targetList = if (pantry.isPersonalPantry()) {
+                    ShoppingListOption.personal(uid)
+                } else {
+                    ShoppingListOption.pantry(pantry.pantryId, pantry.name)
+                }
                 shoppingListRepository.addItemsToList(
-                    list = ShoppingListOption.pantry(pantry.pantryId, pantry.name),
+                    list = targetList,
                     userId = uid,
                     newItems = plan.missing.map {
                         ItemDto(name = it.name, unit = it.unit, quantity = roundAmount(it.quantity))
