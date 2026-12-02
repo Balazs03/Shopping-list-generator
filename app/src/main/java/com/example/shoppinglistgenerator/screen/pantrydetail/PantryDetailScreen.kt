@@ -9,26 +9,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-
-data class PantryUiItem(
-    val id: String,
-    val name: String,
-    val ingredientCount: Int,
-    val memberCount: Int,
-    val isOwner: Boolean,
-    val isDefaultPersonal: Boolean = false
-)
 
 @Composable
 fun PantryDetailScreen(
@@ -63,7 +55,7 @@ fun PantryDetailScreen(
 fun PantryDetailContent(
     pantries: List<PantryUiItem> = listOf(
         PantryUiItem("1", "Saját kamra", 5, 1, isOwner = true, isDefaultPersonal = true),
-        PantryUiItem("2", "Otthoni kamra", 8, 3, isOwner = false, isDefaultPersonal = false)
+        PantryUiItem("2", "Otthoni kamra", 8, 3, isOwner = false, isDefaultPersonal = false, joinCode = "KERT26")
     ),
     isLoading: Boolean = false,
     errorMessage: String? = null,
@@ -153,6 +145,7 @@ fun PantryDetailContent(
                         actionText = actionText,
                         actionColor = if (pantry.isOwner) deleteRedText else primaryDarkGreen,
                         isPersonal = pantry.isDefaultPersonal,
+                        joinCode = pantry.joinCode,
                         onOpen = { onOpenPantry(pantry.id) },
                         onAction = {
                             if (pantry.isOwner) onDeletePantry(pantry.id)
@@ -260,6 +253,7 @@ private fun PantryCard(
     actionText: String?,
     actionColor: Color,
     isPersonal: Boolean,
+    joinCode: String,
     onOpen: () -> Unit,
     onAction: () -> Unit,
     badgeGreenBg: Color,
@@ -270,6 +264,17 @@ private fun PantryCard(
     borderLight: Color,
     backgroundColor: Color
 ) {
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    var isCodeVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(2000L)
+            copied = false
+        }
+    }
+
     Surface(
         color = Color.White,
         shape = RoundedCornerShape(20.dp),
@@ -304,6 +309,59 @@ private fun PantryCard(
                         fontSize = 13.sp,
                         color = textSecondary
                     )
+                }
+            }
+
+            if (!isPersonal && joinCode.isNotBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                val displayCode = if (isCodeVisible) joinCode else "•".repeat(joinCode.length.coerceAtLeast(6))
+
+                Surface(
+                    color = cardContainerLight,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Jelkód: $displayCode",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textPrimary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            IconButton(
+                                onClick = { isCodeVisible = !isCodeVisible },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isCodeVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = textSecondary
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(joinCode))
+                                    copied = true
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = "Másolás",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (copied) Color(0xFF3E583D) else textSecondary
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

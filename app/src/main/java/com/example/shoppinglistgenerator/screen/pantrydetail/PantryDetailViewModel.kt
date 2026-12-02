@@ -17,6 +17,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+data class PantryUiItem(
+    val id: String,
+    val name: String,
+    val ingredientCount: Int,
+    val memberCount: Int,
+    val isOwner: Boolean,
+    val isDefaultPersonal: Boolean = false,
+    val joinCode: String = ""
+)
+
 data class PantryDetailUiState(
     val pantries: List<PantryUiItem> = emptyList(),
     val isLoading: Boolean = false,
@@ -62,7 +72,8 @@ class PantryDetailViewModel(
                                     ingredientCount = items.size,
                                     memberCount = pantry.users.size,
                                     isOwner = pantry.creator == uid || pantry.isDefaultPersonal,
-                                    isDefaultPersonal = pantry.isDefaultPersonal
+                                    isDefaultPersonal = pantry.isDefaultPersonal,
+                                    joinCode = pantry.password
                                 )
                             }
                         }
