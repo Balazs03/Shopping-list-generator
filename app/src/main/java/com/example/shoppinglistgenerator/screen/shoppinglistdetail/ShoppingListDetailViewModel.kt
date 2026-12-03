@@ -119,7 +119,12 @@ class ShoppingListDetailViewModel : ViewModel() {
                 .filter { it.isNotEmpty() }
                 .distinctUntilChanged()
                 .flatMapLatest { lists ->
-                    combine(lists.map(::observeListItems)) { parts -> parts.toList().flatten() }
+                    // Egy tétel csak egyszer jelenhet meg. Offline -> online váltáskor a Firestore
+                    // snapshotok átmenetileg ugyanazt a dokumentumot többször is adhatják,
+                    // ilyenkor az első előfordulás marad (a saját lista van elöl).
+                    combine(lists.distinctBy { it.listId }.map(::observeListItems)) { parts ->
+                        parts.toList().flatten().distinctBy { it.id }
+                    }
                 }
                 .collect { items ->
                     _uiState.update {
