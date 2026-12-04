@@ -2,6 +2,7 @@ package com.example.shoppinglistgenerator.model.repository
 
 import android.util.Log
 import com.example.shoppinglistgenerator.model.dto.ItemDto
+import com.example.shoppinglistgenerator.model.findPantryItemMerge
 import com.example.shoppinglistgenerator.model.dto.ShoppingListDto
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
@@ -62,8 +63,8 @@ class ShoppingListRepository(
 
     /**
      * Tételek hozzáadása egy listához (ha még nincs ilyen lista, létrejön).
-     * Ha a listán már van ugyanilyen nevű és mértékegységű, még nem kipipált tétel,
-     * annak a mennyisége nő, különben új tétel kerül a listára.
+     * Ha a listán már van ugyanilyen nevű, azonos vagy átváltható mértékegységű (pl. g és kg),
+     * még nem kipipált tétel, annak a mennyisége nő (a saját egységében), különben új tétel kerül a listára.
      *
      * Offline is működik: ha a meglévő tételek nem olvashatók (pl. nincsenek a cache-ben),
      * az összevonás kimarad, és új tételek jönnek létre. Az írás nem várja meg a szerver
@@ -82,40 +83,43 @@ class ShoppingListRepository(
             ?.toObject(ShoppingListDto::class.java)
             ?.items
             .orEmpty()
-        val openItemsByKey = itemRepository.getItemsByIds(existingIds)
+        val openItems = itemRepository.getItemsByIds(existingIds)
             .onFailure { Log.w(TAG, "A tételek nem olvashatók (offline?), összevonás nélkül", it) }
             .getOrDefault(emptyList())
             .filter { !it.isPurchased }
-            .associateBy { itemKey(it.name, it.unit) }
 
         val batch = db.batch()
-        val createdIds = mutableListOf<String>()
+        // Meglévő tétel ID -> hozzáadandó mennyiség (a meglévő tétel egységében)
+        val increments = mutableMapOf<String, Double>()
+        // Újonnan létrehozandó tételek (előre kiosztott ID-val)
+        val toCreate = mutableListOf<ItemDto>()
 
-        // Az azonos alapanyagokat előbb összevonjuk, hogy egy hozzáadás ne hozzon létre duplikátumot.
-        newItems
-            .groupBy { itemKey(it.name, it.unit) }
-            .forEach { (key, group) ->
-                val quantity = group.sumOf { it.quantity }
-                val existing = openItemsByKey[key]
-                if (existing != null) {
-                    batch.update(
-                        itemsCollection.document(existing.itemId),
-                        "quantity", FieldValue.increment(quantity)
-                    )
-                } else {
-                    val itemRef = itemsCollection.document()
-                    batch.set(
-                        itemRef,
-                        group.first().copy(
-                            itemId = itemRef.id,
-                            quantity = quantity,
-                            pantry = "",
-                            isPurchased = false
-                        )
-                    )
-                    createdIds += itemRef.id
-                }
+        // Azonos nevű, átváltható egységű (g/dkg/kg, ml/cl/dl/l, ek/tk...) tételeket összevonjuk:
+        // előbb a listán lévő nyitott tétellel, utána az ebben a hozzáadásban már szereplővel.
+        for (item in newItems) {
+            val toExisting = findPantryItemMerge(openItems, item.name, item.quantity, item.unit)
+            if (toExisting != null) {
+                increments.merge(toExisting.target.itemId, toExisting.addedQuantity, Double::plus)
+                continue
             }
+            val toNew = findPantryItemMerge(toCreate, item.name, item.quantity, item.unit)
+            if (toNew != null) {
+                val index = toCreate.indexOfFirst { it.itemId == toNew.target.itemId }
+                toCreate[index] = toNew.target.copy(quantity = toNew.target.quantity + toNew.addedQuantity)
+            } else {
+                toCreate += item.copy(
+                    itemId = itemsCollection.document().id,
+                    pantry = "",
+                    isPurchased = false
+                )
+            }
+        }
+
+        increments.forEach { (itemId, quantity) ->
+            batch.update(itemsCollection.document(itemId), "quantity", FieldValue.increment(quantity))
+        }
+        toCreate.forEach { batch.set(itemsCollection.document(it.itemId), it) }
+        val createdIds = toCreate.map { it.itemId }
 
         val listFields = mutableMapOf<String, Any>()
         if (list.pantryId != null) {
@@ -150,9 +154,6 @@ class ShoppingListRepository(
         collection.document(listId)
             .snapshotFlow()
             .map { if (it.exists()) it.toObject(ShoppingListDto::class.java) else null }
-
-    private fun itemKey(name: String, unit: String) =
-        name.trim().lowercase() to unit.trim().lowercase()
 
     private companion object {
         const val TAG = "ShoppingListRepository"
