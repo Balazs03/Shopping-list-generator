@@ -295,7 +295,7 @@ private fun AmountRow(name: String, amount: String) {
 }
 
 private fun formatAmount(quantity: Double, unit: String): String =
-    "${DecimalFormat("#.##").format(quantity)} $unit".trim()
+    "${DecimalFormat("#.###").format(quantity)} $unit".trim()
 
 @Preview(showBackground = true)
 @Composable

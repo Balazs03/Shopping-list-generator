@@ -46,12 +46,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +75,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
 import com.example.shoppinglistgenerator.screen.components.ChoiceOptionCard
 
@@ -94,6 +99,7 @@ fun ShoppingListDetailScreen(
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingListItemUi?>(null) }
+    var deletingItem by remember { mutableStateOf<ShoppingListItemUi?>(null) }
     var showRecipeTargetDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.errorMessage) {
@@ -223,13 +229,15 @@ fun ShoppingListDetailScreen(
                                 Column {
                                     state.visibleItems.forEachIndexed { index, item ->
                                         key(item.id) {
-                                            ShoppingItemRow(
-                                                item = item,
-                                                onCheckedChange = { checked ->
-                                                    viewModel.onItemChecked(item.id, checked)
-                                                },
-                                                onEditClick = { editingItem = item }
-                                            )
+                                            SwipeToDeleteRow(onDelete = { deletingItem = item }) {
+                                                ShoppingItemRow(
+                                                    item = item,
+                                                    onCheckedChange = { checked ->
+                                                        viewModel.onItemChecked(item.id, checked)
+                                                    },
+                                                    onEditClick = { editingItem = item }
+                                                )
+                                            }
                                         }
                                         if (index < state.visibleItems.lastIndex) {
                                             HorizontalDivider(
@@ -343,6 +351,23 @@ fun ShoppingListDetailScreen(
         )
     }
 
+    deletingItem?.let { item ->
+        AlertDialog(
+            onDismissRequest = { deletingItem = null },
+            title = { Text("Tétel törlése") },
+            text = { Text("Biztosan törlöd a(z) \"${item.name}\" tételt a listáról?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteItem(item)
+                    deletingItem = null
+                }) { Text("Törlés") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingItem = null }) { Text("Mégse") }
+            }
+        )
+    }
+
     editingItem?.let { item ->
         ItemEditorDialog(
             title = "Tétel szerkesztése",
@@ -423,6 +448,46 @@ private fun ToggleOption(
     }
 }
 
+/** Balra húzással törölhető sor; a tényleges törlés a megerősítő dialógus után történik. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToDeleteRow(
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val state = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = false,
+        onDismiss = {
+            // A sor visszaugrik, a törlés a megerősítés után történik
+            onDelete()
+            scope.launch { state.reset() }
+        },
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = "Törlés",
+                        tint = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+        }
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun ShoppingItemRow(
     item: ShoppingListItemUi,
@@ -432,6 +497,7 @@ private fun ShoppingItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(ShoppingListColors.Surface)
             .clickable { onCheckedChange(!item.purchased) }
             .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -706,10 +772,11 @@ internal fun ShoppingSectionTitle(text: String, modifier: Modifier = Modifier) {
 
 /** Mennyiség megjelenítése: 150 -> "150", 0.5 -> "0,5". */
 internal fun formatAmount(value: Double): String {
-    val rounded = Math.round(value * 100) / 100.0
+    // Legfeljebb 3 tizedesjegy (pl. 1,125 kg), a felesleges nullák nélkül
+    val rounded = Math.round(value * 1000) / 1000.0
     return if (rounded % 1.0 == 0.0) {
         rounded.toLong().toString()
     } else {
-        rounded.toString().replace('.', ',')
+        rounded.toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',')
     }
 }
