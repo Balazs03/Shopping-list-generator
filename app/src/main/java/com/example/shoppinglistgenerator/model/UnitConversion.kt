@@ -1,7 +1,7 @@
 package com.example.shoppinglistgenerator.model
 
 /*
- * Mértékegységek átváltása (g/dkg/kg, ml/cl/dl/l, ek/tk).
+ * Mértékegységek átváltása (g/dkg/kg, ml/cl/dl/l, ek/tk/csipet).
  * A recept elkészítése és a kamratételek összevonása is ezt használja.
  */
 
@@ -19,7 +19,9 @@ private val unitTable: Map<String, Map<Dimension, Double>> = mapOf(
     // Kanalak: közelítő középérték (1 ek ≈ 15 ml ≈ 15 g, 1 tk ≈ 5 ml ≈ 5 g),
     // ezért tömegre és térfogatra is átválthatók
     "ek" to mapOf(Dimension.MASS to SPOON_EK, Dimension.VOLUME to SPOON_EK),
-    "tk" to mapOf(Dimension.MASS to SPOON_TK, Dimension.VOLUME to SPOON_TK)
+    "tk" to mapOf(Dimension.MASS to SPOON_TK, Dimension.VOLUME to SPOON_TK),
+    // Csipet (só, bors, fűszerek): kb. 0,5 g, hogy a kamrában grammban tárolt fűszerből levonható legyen
+    "csipet" to mapOf(Dimension.MASS to PINCH, Dimension.VOLUME to PINCH)
 )
 
 // Kiírt és pontos alakok a rövidítésre
@@ -55,3 +57,4 @@ fun convertUnit(amount: Double, from: String, to: String): Double? {
 
 private const val SPOON_EK = 15.0
 private const val SPOON_TK = 5.0
+private const val PINCH = 0.5

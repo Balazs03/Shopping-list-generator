@@ -14,12 +14,21 @@ fun Difficulty.labelRes(): Int = when (this) {
     Difficulty.HARD -> R.string.difficulty_hard
 }
 
-/** Builds the "25 perc · 4 adag" (optionally "· Könnyű") summary line of a recipe. */
+/**
+ * Builds the "25 perc · 4 főre" (optionally "· Könnyű") summary line of a recipe.
+ * Without a portion label it falls back to "4 adag".
+ */
 @Composable
 fun recipeMetaText(recipe: Recipe, showDifficulty: Boolean = false): String {
     val parts = buildList {
         add(stringResource(R.string.prep_time_minutes, recipe.prepTimeMinutes))
-        add(stringResource(R.string.servings, recipe.servings))
+        add(
+            if (recipe.portionLabel.isNotBlank()) {
+                stringResource(R.string.servings_with_label, recipe.servings, recipe.portionLabel)
+            } else {
+                stringResource(R.string.servings, recipe.servings)
+            }
+        )
         if (showDifficulty) add(stringResource(recipe.difficulty.labelRes()))
     }
     return parts.joinToString(" · ")

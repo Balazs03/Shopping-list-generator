@@ -40,6 +40,7 @@ private fun RecipeDto.toRecipe() = Recipe(
     imageUrl = imageUrl,
     prepTimeMinutes = prepTimeMinutes,
     servings = servings,
+    portionLabel = portionLabel.trim(),
     difficulty = Difficulty.entries.find { it.name == difficulty } ?: Difficulty.EASY,
     ingredients = ingredients.map { it.toIngredient() },
     steps = instructions

@@ -15,10 +15,12 @@
     <string name="preparation_title">Elkészítés</string>
     <string name="cook_button">Elkészítem</string>
     <string name="step_format">%1$d. %2$s</string>
+    <string name="ingredient_to_taste">ízlés szerint</string>
 
     <!-- Recipe meta -->
     <string name="prep_time_minutes">%1$d perc</string>
     <string name="servings">%1$d adag</string>
+    <string name="servings_with_label">%1$d %2$s</string>
     <string name="difficulty_easy">Könnyű</string>
     <string name="difficulty_medium">Közepes</string>
     <string name="difficulty_hard">Nehéz</string>

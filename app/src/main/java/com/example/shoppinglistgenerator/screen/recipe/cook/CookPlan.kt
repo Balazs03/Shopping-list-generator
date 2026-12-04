@@ -28,7 +28,9 @@ data class CookPlan(
  * Kiszámolja, mit kell levonni a kamrából a recept elkészítéséhez.
  *
  * - A hozzávalót név alapján (kis/nagybetű és szóközök nélkül) párosítjuk a kamratételekhez.
- * - Átváltható mértékegységeknél (g/dkg/kg, ml/cl/dl/l, ek/tk) átváltunk, máskülönben egyezniük kell.
+ * - Átváltható mértékegységeknél (g/dkg/kg, ml/cl/dl/l, ek/tk/csipet) átváltunk, máskülönben egyezniük kell.
+ * - A vizet kihagyjuk: csapvíz, nem kell a kamrában tartani vagy megvenni.
+ * - A tojássárgáját és a tojásfehérjét egész tojásként keressük (lásd [mergeEggParts]).
  * - Ha nincs elég, a tétel 0-ra csökken (a kamra listája ezt "elfogyott"-ként jelzi),
  *   a hiányzó rész pedig a [CookPlan.missing] listába kerül.
  */
@@ -37,8 +39,8 @@ fun planCooking(ingredients: List<Ingredient>, pantryItems: List<ItemDto>): Cook
     val remaining = pantryItems.associate { it.itemId to it.quantity }.toMutableMap()
     val missing = mutableListOf<MissingIngredient>()
 
-    for (ingredient in ingredients) {
-        if (ingredient.quantity <= 0.0) continue
+    for (ingredient in mergeEggParts(ingredients)) {
+        if (ingredient.quantity <= 0.0 || ingredient.name.normalized() == WATER) continue
         // Minden számolás a recept mértékegységében történik
         var stillNeeded = ingredient.quantity
 
@@ -73,5 +75,22 @@ fun planCooking(ingredients: List<Ingredient>, pantryItems: List<ItemDto>): Cook
 }
 
 private fun String.normalized() = trim().lowercase()
+
+private const val WATER = "víz"
+private const val EGG = "tojás"
+private val EGG_PARTS = setOf("tojássárgája", "tojásfehérje")
+
+/**
+ * A darabban megadott tojássárgáját és tojásfehérjét egész tojásra cseréli, mert a kamrában
+ * tojás van. Ugyanabból a tojásból jön a sárgája és a fehérje, ezért a kettő közül a nagyobb
+ * darabszám kell (3 sárgája + 3 fehérje = 3 tojás), ami az egész tojásokhoz hozzáadódik.
+ */
+internal fun mergeEggParts(ingredients: List<Ingredient>): List<Ingredient> {
+    val parts = ingredients.filter { it.name.normalized() in EGG_PARTS && it.unit.normalized() == "db" }
+    if (parts.isEmpty()) return ingredients
+    val yolks = parts.filter { it.name.normalized() == "tojássárgája" }.sumOf { it.quantity }
+    val whites = parts.filter { it.name.normalized() == "tojásfehérje" }.sumOf { it.quantity }
+    return ingredients.filterNot { it in parts } + Ingredient(EGG, maxOf(yolks, whites), "db")
+}
 
 private const val EPSILON = 1e-9
