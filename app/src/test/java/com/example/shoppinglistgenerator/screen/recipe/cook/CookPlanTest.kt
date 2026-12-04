@@ -151,6 +151,42 @@ class CookPlanTest {
     }
 
     @Test
+    fun `csipet is deducted from salt stored in grams`() {
+        val plan = planCooking(
+            ingredients = listOf(Ingredient("só", 2.0, "csipet")),
+            pantryItems = listOf(item("1", "Só", 1.0, "kg"))
+        )
+        assertEquals(0.999, plan.deductions.single().newQuantity, 1e-6)
+        assertTrue(plan.missing.isEmpty())
+    }
+
+    @Test
+    fun `water is never missing`() {
+        val plan = planCooking(
+            ingredients = listOf(Ingredient("víz", 1.5, "l"), Ingredient("Víz", 200.0, "ml")),
+            pantryItems = emptyList()
+        )
+        assertTrue(plan.missing.isEmpty())
+        assertTrue(plan.deductions.isEmpty())
+    }
+
+    @Test
+    fun `yolks and whites of the same eggs count as whole eggs once`() {
+        val plan = planCooking(
+            ingredients = listOf(
+                Ingredient("tojás", 2.0, "db"),
+                Ingredient("tojássárgája", 3.0, "db"),
+                Ingredient("tojásfehérje", 3.0, "db")
+            ),
+            pantryItems = listOf(item("1", "Tojás", 4.0, "db"))
+        )
+        // 2 egész tojás + 3 szétválasztott = 5, a kamrában 4 van
+        assertEquals(0.0, plan.deductions.single().newQuantity, 1e-6)
+        assertEquals("tojás", plan.missing.single().name)
+        assertEquals(1.0, plan.missing.single().quantity, 1e-6)
+    }
+
+    @Test
     fun `same ingredient twice does not deduct the same stock twice`() {
         val plan = planCooking(
             ingredients = listOf(Ingredient("Só", 5.0, "g"), Ingredient("só", 10.0, "g")),

@@ -204,7 +204,12 @@ private fun IngredientRow(ingredient: Ingredient) {
         )
         Spacer(modifier = Modifier.width(16.dp))
         Text(
-            text = formatQuantity(ingredient),
+            // 0 mennyiség = ízlés szerinti tétel (só, bors stb.)
+            text = if (ingredient.quantity <= 0.0) {
+                stringResource(R.string.ingredient_to_taste)
+            } else {
+                formatQuantity(ingredient)
+            },
             style = MaterialTheme.typography.bodyMedium
         )
     }

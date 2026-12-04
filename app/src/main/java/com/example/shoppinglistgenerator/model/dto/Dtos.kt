@@ -32,6 +32,8 @@ data class RecipeDto(
     val imageUrl: String = "",
     val prepTimeMinutes: Int = 0,
     val servings: Int = 0,
+    // Az adagszám mellé írt címke, pl. "főre", "darabhoz", "db 24 cm-es piteformához"
+    val portionLabel: String = "",
     // EASY | MEDIUM | HARD
     val difficulty: String = "",
     val ingredients: List<IngredientDto> = emptyList(),
