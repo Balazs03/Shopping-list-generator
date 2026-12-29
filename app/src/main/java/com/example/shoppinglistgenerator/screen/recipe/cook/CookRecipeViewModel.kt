@@ -9,6 +9,7 @@ import com.example.shoppinglistgenerator.model.Ingredient
 import com.example.shoppinglistgenerator.model.dto.ItemDto
 import com.example.shoppinglistgenerator.model.dto.PantryDto
 import com.example.shoppinglistgenerator.model.repository.AuthRepository
+import com.example.shoppinglistgenerator.model.repository.IngredientAliasRepository
 import com.example.shoppinglistgenerator.model.repository.ItemRepository
 import com.example.shoppinglistgenerator.model.repository.PantryRepository
 import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
@@ -47,7 +48,8 @@ class CookRecipeViewModel(
     private val userRepository: UserRepository = UserRepository(),
     private val pantryRepository: PantryRepository = PantryRepository(),
     private val itemRepository: ItemRepository = ItemRepository(),
-    private val shoppingListRepository: ShoppingListRepository = ShoppingListRepository()
+    private val shoppingListRepository: ShoppingListRepository = ShoppingListRepository(),
+    private val aliasRepository: IngredientAliasRepository = IngredientAliasRepository()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CookRecipeUiState())
@@ -152,7 +154,9 @@ class CookRecipeViewModel(
     private suspend fun preparePlan(pantry: PantryDto) {
         itemRepository.getItemsByPantry(pantry.pantryId)
             .onSuccess { items ->
-                val plan = planCooking(ingredients, items)
+                // A felhasználók korábbi döntései az elírt / szinonim nevekről (pl. cukkini = cukini)
+                val decisions = aliasRepository.getDecisions()
+                val plan = planCooking(ingredients, items, decisions.confirmed, decisions.rejected)
                 _uiState.update { it.copy(step = CookStep.Confirm(pantry, plan)) }
             }
             .onFailure { error ->

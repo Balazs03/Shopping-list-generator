@@ -5,10 +5,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.example.shoppinglistgenerator.model.IngredientNameResolver
+import com.example.shoppinglistgenerator.model.MergeSuggestion
+import com.example.shoppinglistgenerator.model.convertUnit
 import com.example.shoppinglistgenerator.model.dto.ItemDto
 import com.example.shoppinglistgenerator.model.dto.PantryDto
 import com.example.shoppinglistgenerator.model.dto.RecipeDto
 import com.example.shoppinglistgenerator.model.repository.AuthRepository
+import com.example.shoppinglistgenerator.model.repository.IngredientAliasRepository
 import com.example.shoppinglistgenerator.model.repository.ItemRepository
 import com.example.shoppinglistgenerator.model.repository.PantryRepository
 import com.example.shoppinglistgenerator.model.repository.RecipeRepository
@@ -57,6 +61,10 @@ data class CreateShoppingListUiState(
     /** null = a saját listára kerülnek a tételek, különben a kamra közös listájára. */
     val targetPantryId: String? = null,
     val rows: List<IngredientRowUi> = emptyList(),
+    /** Kétes névpárok (pl. "cukkini" / "cukini"), amikre rá kell kérdezni. */
+    val mergeSuggestions: List<MergeSuggestion> = emptyList(),
+    /** true, amíg az LLM a hozzávalóneveket ellenőrzi. */
+    val aiChecking: Boolean = false,
     val isCreating: Boolean = false,
     val errorMessage: String? = null,
     /** true, ha a hiányzó tételek felkerültek a listára; a screen ekkor visszanavigál. */
@@ -81,6 +89,7 @@ class CreateShoppingListViewModel(
     private val shoppingListRepository = ShoppingListRepository()
     private val userRepository = UserRepository()
     private val authRepository = AuthRepository()
+    private val aliasRepository = IngredientAliasRepository()
 
     private val _uiState = MutableStateFlow(
         CreateShoppingListUiState(targetPantryId = route.targetPantryId)
@@ -96,6 +105,14 @@ class CreateShoppingListViewModel(
     /** Kamrák készlete (pantry ID -> elemek), igény szerint töltve. */
     private val pantryItemsCache = mutableMapOf<String, List<ItemDto>>()
 
+    /** A kétes névpárokra adott válaszok (kulcspárok), a Firestore-ból töltve és menet közben bővítve. */
+    private val confirmedMerges = mutableSetOf<Set<String>>()
+    private val rejectedMerges = mutableSetOf<Set<String>>()
+
+    /** Az LLM válaszai (Firestore-ban gyorsítótárazva, minden nevet csak egyszer kérdezünk). */
+    private val aiCache = IngredientAiCache(aliasRepository)
+    private var aiCallsInFlight = 0
+
     init {
         load()
     }
@@ -104,6 +121,19 @@ class CreateShoppingListViewModel(
         viewModelScope.launch {
             val recipesResult = recipeRepository.getAllRecipes()
             loadedRecipes = recipesResult.getOrDefault(emptyList())
+
+            // A korábban eldöntött névpárok; ha nem töltődnek be, legfeljebb újra rákérdezünk.
+            // A Firestore szabályok bejelentkezést kérhetnek, ezért előtte hitelesítünk.
+            runCatching { authRepository.ensureAuthenticated() }
+            aliasRepository.getAll()
+                .onSuccess { aliases ->
+                    aliases.forEach { alias ->
+                        val pair = setOf(alias.keyA, alias.keyB)
+                        if (alias.same) confirmedMerges += pair else rejectedMerges += pair
+                    }
+                }
+                .onFailure { Log.w(TAG, "A névpárok betöltése nem sikerült", it) }
+            aiCache.load()
 
             // Kamra lista esetén csak az adott kamra készletével hasonlítunk össze.
             // Saját lista esetén a felhasználó bármelyik kamrájával összevethető a recept.
@@ -156,6 +186,27 @@ class CreateShoppingListViewModel(
         viewModelScope.launch {
             loadPantryItems(pantryId)
             recompute()
+        }
+    }
+
+    /** A felhasználó válasza egy kétes párra: [same] = true esetén összevonjuk a kettőt. */
+    fun onMergeAnswered(suggestion: MergeSuggestion, same: Boolean) {
+        val pair = setOf(suggestion.keyA, suggestion.keyB)
+        if (same) {
+            confirmedMerges += pair
+            rejectedMerges -= pair
+        } else {
+            rejectedMerges += pair
+            confirmedMerges -= pair
+        }
+        recompute()
+
+        // Mentés, hogy legközelebb (más felhasználónál is) ne kérdezzünk rá újra.
+        // Offline módban a Firestore sorba állítja, és később küldi el.
+        viewModelScope.launch {
+            val userId = runCatching { authRepository.ensureAuthenticated() }.getOrNull()
+            aliasRepository.save(suggestion.keyA, suggestion.keyB, same, userId)
+                .onFailure { Log.w(TAG, "A névpár mentése nem sikerült", it) }
         }
     }
 
@@ -230,8 +281,26 @@ class CreateShoppingListViewModel(
     }
 
     private fun recompute() {
-        _uiState.update {
-            it.copy(rows = buildRows(it.selectedRecipeIds, it.selectedPantryId))
+        val state = _uiState.value
+        val computed = buildRows(state.selectedRecipeIds, state.selectedPantryId)
+        _uiState.update { it.copy(rows = computed.rows, mergeSuggestions = computed.suggestions) }
+        if (state.selectedRecipeIds.isNotEmpty()) askAiAbout(computed.allKeys)
+    }
+
+    /**
+     * A még ismeretlen nevek elküldése az LLM-nek. Az eredmény Firestore-ba kerül, így minden
+     * nevet csak egyszer kell megkérdezni. Hiba esetén (nincs net, App Check, kvóta) csendben
+     * a helyi egyeztetés marad.
+     */
+    private fun askAiAbout(keys: Set<String>) {
+        if (!aiCache.hasUnknown(keys)) return
+        aiCallsInFlight++
+        _uiState.update { it.copy(aiChecking = true) }
+        viewModelScope.launch {
+            val changed = aiCache.fetchMissing(keys, viewModelScope)
+            aiCallsInFlight--
+            _uiState.update { it.copy(aiChecking = aiCallsInFlight > 0) }
+            if (changed) recompute()
         }
     }
 
@@ -239,46 +308,92 @@ class CreateShoppingListViewModel(
      * Üzleti logika: a kiválasztott receptek hozzávalóit (azonos név + mértékegység szerint
      * összevonva) összeveti a kamra készletével, és kiszámolja a hiányzó mennyiséget.
      *
-     * Ha a kamrában ugyanaz az alapanyag MÁS mértékegységben van (pl. kg vs g, db vs kg),
-     * a mennyiségek nem hasonlíthatók össze, ezért a teljes szükséges mennyiség hiányzónak számít.
-     * A "több mértékegység" kérdés eldöntése után itt kell finomítani.
+     * A nevek egyeztetését az [IngredientNameResolver] végzi (normalizálás, szinonimák,
+     * elírások). A kétes párokat a sorok mellett adja vissza, hogy rá lehessen kérdezni.
+     *
+     * Mértékegységek: az átváltható egységeket (g/dkg/kg, ml/cl/dl/l, ek/tk/csipet) átváltjuk,
+     * a receptekben és a kamrával összevetve is. Ha nem válthatók át (pl. db vs kg), a kamrabeli
+     * mennyiség nem számít bele, és a teljes szükséges mennyiség hiányzónak számít.
      */
-    private fun buildRows(selectedRecipeIds: Set<String>, pantryId: String?): List<IngredientRowUi> {
+    private data class Computed(
+        val rows: List<IngredientRowUi>,
+        val suggestions: List<MergeSuggestion>,
+        /** A receptek és a kamra összes névkulcsa (az LLM-nek). */
+        val allKeys: Set<String>
+    )
+
+    private fun buildRows(selectedRecipeIds: Set<String>, pantryId: String?): Computed {
         val selectedRecipes = loadedRecipes.filter { it.recipeId in selectedRecipeIds }
         val needed = selectedRecipes.flatMap { recipe -> recipe.items.mapNotNull { itemCache[it] } }
         val pantryItems = pantryId?.let { pantryItemsCache[it] }.orEmpty()
 
-        return needed
-            .groupBy { normalize(it.name) to normalize(it.unit) }
-            .map { (key, group) ->
-                val first = group.first()
-                val total = group.sumOf { it.quantity }
-                val sameName = pantryItems.filter { normalize(it.name) == key.first }
-                val sameUnit = sameName.filter { normalize(it.unit) == key.second }
-                val have = sameUnit.sumOf { it.quantity }
-                val shown = if (sameUnit.isNotEmpty()) sameUnit else sameName
+        // A kamra neveit is bevonjuk, hogy a "listz" a kamrabeli "liszt"-tel is egyezzen
+        val resolver = IngredientNameResolver(
+            names = needed.map { it.name } + pantryItems.map { it.name },
+            confirmed = confirmedMerges,
+            rejected = rejectedMerges,
+            aiProducts = aiCache.snapshot
+        )
 
-                IngredientRowUi(
-                    name = first.name,
-                    unit = first.unit,
-                    needed = total,
-                    inPantry = shown.sumOf { it.quantity },
-                    pantryUnit = shown.firstOrNull()?.unit ?: first.unit,
-                    missing = roundAmount((total - have).coerceAtLeast(0.0))
-                )
+        val rows = needed
+            .groupBy { resolver.keyOf(it.name) }
+            .flatMap { (key, group) ->
+                val sameName = pantryItems.filter { resolver.keyOf(it.name) == key }
+                // A kamratételekből még felhasználható mennyiség (a tétel saját egységében),
+                // hogy két, nem átváltható egységű sor ne számolja kétszer ugyanazt
+                val remaining = sameName.map { it.quantity }.toMutableList()
+
+                // Az átváltható egységű hozzávalók egy sorba kerülnek (pl. 200 g + 0,5 kg)
+                val buckets = mutableListOf<Pair<String, MutableList<ItemDto>>>()
+                group.forEach { item ->
+                    val bucket = buckets.firstOrNull { convertUnit(1.0, item.unit, it.first) != null }
+                    if (bucket != null) bucket.second += item else buckets += item.unit to mutableListOf(item)
+                }
+
+                buckets.map { (unit, items) ->
+                    val total = items.sumOf { convertUnit(it.quantity, it.unit, unit) ?: 0.0 }
+                    val convertibleIdx = sameName.indices.filter { convertUnit(1.0, sameName[it].unit, unit) != null }
+
+                    var have = 0.0
+                    for (i in convertibleIdx) {
+                        if (have >= total) break
+                        val available = convertUnit(remaining[i].coerceAtLeast(0.0), sameName[i].unit, unit) ?: continue
+                        val taken = minOf(available, total - have)
+                        have += taken
+                        remaining[i] = convertUnit(available - taken, unit, sameName[i].unit) ?: remaining[i]
+                    }
+
+                    // Megjelenítés: átváltható kamratétel esetén a sor egységében, különben a kamra egységében
+                    val (inPantry, pantryUnit) = if (convertibleIdx.isNotEmpty()) {
+                        convertibleIdx.sumOf { convertUnit(sameName[it].quantity, sameName[it].unit, unit) ?: 0.0 } to unit
+                    } else {
+                        sameName.sumOf { it.quantity } to (sameName.firstOrNull()?.unit ?: unit)
+                    }
+
+                    IngredientRowUi(
+                        name = resolver.displayName(key),
+                        unit = unit,
+                        needed = roundAmount(total),
+                        inPantry = roundAmount(inPantry),
+                        pantryUnit = pantryUnit,
+                        missing = roundAmount((total - have).coerceAtLeast(0.0))
+                    )
+                }
             }
+
+        // Csak olyan párra kérdezünk rá, aminek legalább egyik fele szerepel a receptekben
+        val recipeKeys = needed.map { resolver.keyOf(it.name) }.toSet()
+        val suggestions = resolver.suggestions.filter { it.keyA in recipeKeys || it.keyB in recipeKeys }
+        return Computed(rows, suggestions, resolver.keys)
     }
 
     private fun showError(message: String) {
         _uiState.update { it.copy(errorMessage = message) }
     }
 
-    private fun normalize(text: String) = text.trim().lowercase()
-
     private fun roundAmount(value: Double) = Math.round(value * 1000) / 1000.0
 
     private companion object {
         const val TAG = "CreateShoppingList"
-        const val CREATE_TIMEOUT_MS = 15_000L
-    }
+        const val CREATE_TIMEOUT_MS = 15_000L    }
 }

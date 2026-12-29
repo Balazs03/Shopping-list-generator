@@ -11,6 +11,8 @@ import com.example.shoppinglistgenerator.screen.theme.ShoppingListGeneratorTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A Firebase hívások előtt: az AI Logic csak App Check tokennel fogad kérést
+        AppCheckSetup.install()
         enableEdgeToEdge()
         setContent {
             ShoppingListGeneratorTheme {
