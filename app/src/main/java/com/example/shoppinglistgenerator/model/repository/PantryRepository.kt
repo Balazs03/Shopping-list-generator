@@ -76,7 +76,9 @@ open class PantryRepository(
             return@runCatching existingDefault.copy(isDefaultPersonal = true)
         }
 
-        val newPantryRef = collection.document()
+        // Fix ID: ha több hívás egyszerre fut (több ViewModel induláskor), ugyanazt a dokumentumot
+        // írják, így nem jöhet létre két Saját kamra. Merge, hogy a meglévő tételek megmaradjanak.
+        val newPantryRef = collection.document("personal_$uid")
         val defaultPantry = PantryDto(
             pantryId = newPantryRef.id,
             name = "Saját kamra",
@@ -87,7 +89,17 @@ open class PantryRepository(
         )
 
         val batch = db.batch()
-        batch.set(newPantryRef, defaultPantry)
+        batch.set(
+            newPantryRef,
+            mapOf(
+                "name" to defaultPantry.name,
+                "creator" to uid,
+                "password" to "",
+                "defaultPersonal" to true,
+                "users" to FieldValue.arrayUnion(uid)
+            ),
+            SetOptions.merge()
+        )
         batch.set(
             userRef,
             mapOf("userId" to uid, "pantries" to FieldValue.arrayUnion(newPantryRef.id)),

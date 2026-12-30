@@ -12,20 +12,25 @@ package com.example.shoppinglistgenerator.model
 object IngredientSynonyms {
 
     private val groups: Map<String, List<String>> = mapOf(
-        "liszt" to listOf("finomliszt", "búzaliszt", "búzafinomliszt", "BL55"),
+        "liszt" to listOf("finomliszt", "búzaliszt", "búzafinomliszt", "BL55", "fehér liszt"),
         "cukor" to listOf("kristálycukor"),
         "hagyma" to listOf("vöröshagyma"),
         "étolaj" to listOf("olaj", "napraforgóolaj", "napraforgó étolaj"),
-        "burgonya" to listOf("krumpli"),
+        "burgonya" to listOf("krumpli", "pityóka", "kolompér"),
         "sárgarépa" to listOf("répa", "murok"),
         "bors" to listOf("őrölt bors", "fekete bors", "őrölt fekete bors"),
         "só" to listOf("asztali só", "konyhasó"),
         "tojás" to listOf("tyúktojás"),
-        "csirkemell" to listOf("csirkemellfilé", "csirkemell filé"),
-        "pirospaprika" to listOf("őrölt paprika", "őrölt pirospaprika", "fűszerpaprika"),
-        "paradicsompüré" to listOf("sűrített paradicsom"),
+        "csirkemell" to listOf("csirkemellfilé", "csirkemell filé", "csirkemellfilet"),
+        "pirospaprika" to listOf("őrölt paprika", "őrölt pirospaprika", "fűszerpaprika", "őrölt fűszerpaprika"),
+        "paradicsompüré" to listOf("sűrített paradicsom", "paradicsomsűrítmény"),
         "spagetti" to listOf("spaghetti", "spagettitészta"),
-        "zsemlemorzsa" to listOf("prézli")
+        "zsemlemorzsa" to listOf("prézli"),
+        "zsír" to listOf("sertészsír", "disznózsír"),
+        "padlizsán" to listOf("tojásgyümölcs", "vinete"),
+        "citromlé" to listOf("citrom leve"),
+        "ketchup" to listOf("kecsap"),
+        "zabpehely" to listOf("zabpelyhek")
     )
 
     /**

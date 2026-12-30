@@ -3,6 +3,7 @@ package com.example.shoppinglistgenerator.screen.additemtopantry
 import com.example.shoppinglistgenerator.model.dto.ItemDto
 import com.example.shoppinglistgenerator.model.dto.PantryDto
 import com.example.shoppinglistgenerator.model.repository.ItemRepository
+import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
 import com.example.shoppinglistgenerator.screen.additemtopantrytopantry.AddItemsPantryViewModel
 import com.example.shoppinglistgenerator.screen.additemtopantrytopantry.PantryOption
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,8 @@ class AddItemsPantryViewModelTest {
     private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var fakeItemRepository: FakeItemRepository
     private lateinit var viewModel: AddItemsPantryViewModel
+    // A bevásárlólistáról levonások (Firebase nélkül)
+    private val consumed = mutableListOf<Pair<ShoppingListOption, ItemDto>>()
 
     @Before
     fun setUp() {
@@ -44,7 +47,11 @@ class AddItemsPantryViewModelTest {
         viewModel = AddItemsPantryViewModel(
             itemRepository = fakeItemRepository,
             currentUserId = { "user-1" },
-            observePantries = { flowOf(listOf(personalPantry, sharedPantry)) }
+            observePantries = { flowOf(listOf(personalPantry, sharedPantry)) },
+            consumeFromShoppingList = { list, item ->
+                consumed += list to item
+                Result.success(1)
+            }
         )
     }
 
@@ -108,6 +115,38 @@ class AddItemsPantryViewModelTest {
         assertEquals("Unit should match", "kg", createdItem.unit)
         assertFalse("isPurchased should be false", createdItem.isPurchased)
         assertTrue("isSuccess should be true in UI state", viewModel.uiState.value.isSuccess)
+    }
+
+    @Test
+    fun createItem_personalPantry_consumesFromPersonalList() {
+        viewModel.onNameChanged("Tojás")
+        viewModel.onQuantityChanged("6")
+        viewModel.onUnitSelected("db")
+        viewModel.createItem()
+
+        val (list, item) = consumed.single()
+        assertEquals(ShoppingListOption.personal("user-1"), list)
+        assertEquals("Tojás", item.name)
+        assertEquals(6.0, item.quantity, 0.001)
+        assertEquals("db", item.unit)
+    }
+
+    @Test
+    fun createItem_sharedPantry_consumesFromPantryList() {
+        viewModel.updateCurrentPantry("p-kozos")
+        viewModel.onNameChanged("Tej")
+        viewModel.createItem()
+
+        assertEquals(ShoppingListOption.pantry("p-kozos", "Közös"), consumed.single().first)
+    }
+
+    @Test
+    fun createItem_failure_doesNotTouchShoppingList() {
+        fakeItemRepository.shouldFail = true
+        viewModel.onNameChanged("Tej")
+        viewModel.createItem()
+
+        assertTrue(consumed.isEmpty())
     }
 
     @Test

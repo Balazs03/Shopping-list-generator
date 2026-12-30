@@ -15,6 +15,7 @@ import com.example.shoppinglistgenerator.model.repository.PantryRepository
 import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
 import com.example.shoppinglistgenerator.model.repository.ShoppingListRepository
 import com.example.shoppinglistgenerator.model.repository.UserRepository
+import com.example.shoppinglistgenerator.model.roundQuantity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,7 +128,7 @@ class CookRecipeViewModel(
                     list = targetList,
                     userId = uid,
                     newItems = plan.missing.map {
-                        ItemDto(name = it.name, unit = it.unit, quantity = roundAmount(it.quantity))
+                        ItemDto(name = it.name, unit = it.unit, quantity = roundQuantity(it.quantity))
                     },
                     recipeIds = listOf(recipeId).filter { it.isNotBlank() }
                 ).getOrThrow()
@@ -168,9 +169,6 @@ class CookRecipeViewModel(
     private fun showMessage(@StringRes res: Int, vararg args: Any) {
         _uiState.update { it.copy(step = CookStep.Idle, messageRes = res, messageArgs = args.toList()) }
     }
-
-    // Kerekítés, hogy pl. 0.33333 helyett 0.33 kerüljön a listára
-    private fun roundAmount(value: Double) = Math.round(value * 100) / 100.0
 }
 
 /** Saját kamra: az alapértelmezett személyes kamra, vagy aminek csak egy tagja van. */

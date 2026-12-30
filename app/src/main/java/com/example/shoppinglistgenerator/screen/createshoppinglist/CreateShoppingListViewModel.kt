@@ -136,12 +136,14 @@ class CreateShoppingListViewModel(
             aiCache.load()
 
             // Kamra lista esetén csak az adott kamra készletével hasonlítunk össze.
-            // Saját lista esetén a felhasználó bármelyik kamrájával összevethető a recept.
+            // Saját lista esetén csak a saját (más tag nélküli) kamrával: a közös kamrához a kamra
+            // listája tartozik, és mindig a listához tartozó kamra készletével számolunk.
             val pantryIds = route.targetPantryId?.let { listOf(it) } ?: run {
                 val uid = runCatching { authRepository.ensureAuthenticated() }.getOrNull()
                 uid?.let { userRepository.getUser(it).getOrNull()?.pantries }.orEmpty()
             }.filter { it.isNotBlank() }.distinct()
             val pantries = pantryRepository.getPantriesByIds(pantryIds).getOrDefault(emptyList())
+                .filter { route.targetPantryId != null || it.users.size <= 1 }
             pantriesById = pantries.associateBy { it.pantryId }
 
             val selectedPantryId = pantries.firstOrNull()?.pantryId

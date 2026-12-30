@@ -13,7 +13,12 @@ class AuthRepository(
     private val userRepository: UserRepository = UserRepository(),
     private val pantryRepository: PantryRepository = PantryRepository()
 ) {
-    private var isDefaultPantryEnsured = false
+    // Az egész alkalmazásra közös: minden ViewModel saját AuthRepository-t hoz létre,
+    // de a Saját kamra ellenőrzése indításonként elég egyszer.
+    private companion object {
+        @Volatile
+        var isDefaultPantryEnsured = false
+    }
 
     // Automatikus, csendes bejelentkezés / regisztráció
     suspend fun ensureAuthenticated(): String {

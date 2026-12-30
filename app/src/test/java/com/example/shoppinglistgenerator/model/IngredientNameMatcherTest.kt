@@ -37,6 +37,16 @@ class IngredientNameMatcherTest {
     }
 
     @Test
+    fun regionalAndColloquialNames_areSynonyms() {
+        listOf(
+            "pityóka" to "burgonya", "disznózsír" to "zsír", "vinete" to "padlizsán", "kecsap" to "ketchup",
+            "citrom leve" to "citromlé", "zabpelyhek" to "zabpehely", "paradicsomsűrítmény" to "paradicsompüré"
+        ).forEach { (alias, canonical) ->
+            assertEquals(canonical, IngredientNames.canonicalKey(alias))
+        }
+    }
+
+    @Test
     fun differentSpices_areNotSynonyms() {
         assertNotEquals(IngredientNames.canonicalKey("paprika"), IngredientNames.canonicalKey("pirospaprika"))
         assertNotEquals(IngredientNames.canonicalKey("cukor"), IngredientNames.canonicalKey("porcukor"))
