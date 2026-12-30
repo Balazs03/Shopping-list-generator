@@ -125,10 +125,7 @@ fun AppNavHost(
         // 6. Bevásárlólista ("Lista" fül) – a felhasználó egyetlen listája
         composable<Screen.CreateShoppingList> {
             ShoppingListDetailScreen(
-                onBackClick = { navController.popBackStack() },
-                onAddFromRecipesClick = { targetPantryId ->
-                    navController.navigate(Screen.AddRecipesToShoppingList(targetPantryId = targetPantryId))
-                }
+                onBackClick = { navController.popBackStack() }
             )
         }
 

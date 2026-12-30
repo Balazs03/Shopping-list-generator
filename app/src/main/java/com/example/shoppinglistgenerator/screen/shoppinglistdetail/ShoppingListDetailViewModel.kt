@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.shoppinglistgenerator.model.IngredientNames
 import com.example.shoppinglistgenerator.model.dto.ItemDto
+import com.example.shoppinglistgenerator.model.planListAddition
 import com.example.shoppinglistgenerator.screen.createshoppinglist.IngredientAiCache
 import com.example.shoppinglistgenerator.model.repository.AuthRepository
 import com.example.shoppinglistgenerator.model.repository.IngredientAliasRepository
@@ -13,6 +14,7 @@ import com.example.shoppinglistgenerator.model.repository.NameDecisions
 import com.example.shoppinglistgenerator.model.repository.PantryRepository
 import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
 import com.example.shoppinglistgenerator.model.repository.ShoppingListRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Egy tétel a listanézetben, a címkéje megmutatja, melyik listához (Saját / kamra) tartozik. */
 data class ShoppingListItemUi(
@@ -100,6 +103,7 @@ class ShoppingListDetailViewModel : ViewModel() {
 
     /** A felhasználó kamráinak készlete (valós időben), a kérdésekhez. */
     private var pantryStocks: List<PantryStock> = emptyList()
+    private val stocksLoaded = CompletableDeferred<Unit>()
 
     /** A névpárokra adott döntések (Firestore-ból). */
     private var decisions = NameDecisions()
@@ -135,7 +139,14 @@ class ShoppingListDetailViewModel : ViewModel() {
                         combine(
                             pantries.map { pantry ->
                                 itemRepository.observeItemsByPantry(pantry.pantryId)
-                                    .map { items -> PantryStock(pantry.pantryId, pantry.name, items) }
+                                    .map { items ->
+                                        PantryStock(
+                                            pantryId = pantry.pantryId,
+                                            pantryName = pantry.name,
+                                            items = items,
+                                            isShared = pantry.users.any { it.isNotBlank() && it != uid }
+                                        )
+                                    }
                             }
                         ) { it.toList() }
                     }
@@ -143,6 +154,7 @@ class ShoppingListDetailViewModel : ViewModel() {
                 .catch { Log.w(TAG, "A kamrák készlete nem tölthető be", it) }
                 .collect { stocks ->
                     pantryStocks = stocks
+                    stocksLoaded.complete(Unit)
                     recomputeQuestions()
                 }
         }
@@ -311,11 +323,34 @@ class ShoppingListDetailViewModel : ViewModel() {
         }
     }
 
-    /** Új tétel felvétele a megadott listára (Saját vagy kamra). */
+    /**
+     * Új tétel felvétele a megadott listára (Saját vagy kamra). Csak annyi kerül fel, amennyi a
+     * listához tartozó kamrából hiányzik; ha levontunk valamit, arról üzenetet mutatunk.
+     */
     fun addItem(name: String, quantity: Double, unit: String, listId: String) {
         val list = _uiState.value.lists.firstOrNull { it.listId == listId } ?: return
         val uid = userId ?: return
         viewModelScope.launch {
+            // Közvetlenül a képernyő megnyitása után a készlet még töltődhet
+            withTimeoutOrNull(STOCKS_TIMEOUT_MS) { stocksLoaded.await() }
+            val addition = planListAddition(
+                openItems = _uiState.value.items
+                    .filter { it.listId == listId && !it.purchased }
+                    .map { ItemDto(itemId = it.id, name = it.name, quantity = it.quantity, unit = it.unit) },
+                pantryItems = pantryStocks
+                    .filter { if (list.pantryId != null) it.pantryId == list.pantryId else !it.isShared }
+                    .flatMap { it.items },
+                name = name,
+                quantity = quantity,
+                unit = unit,
+                confirmed = decisions.confirmed,
+                rejected = decisions.rejected
+            )
+            val inPantryText = "${formatAmount(addition.inPantry)} $unit $name"
+            if (addition.toBuy <= 0.0) {
+                showError("A kamrában van elég ($inPantryText), nem került a listára.")
+                return@launch
+            }
             shoppingListRepository.addItemsToList(
                 list = list,
                 userId = uid,
@@ -323,12 +358,16 @@ class ShoppingListDetailViewModel : ViewModel() {
                     ItemDto(
                         name = name,
                         unit = unit,
-                        quantity = quantity,
+                        quantity = addition.toBuy,
                         pantry = "",
                         isPurchased = false
                     )
                 )
-            ).onFailure { showError("Az új tétel mentése nem sikerült.") }
+            ).onSuccess {
+                if (addition.inPantry > 0.0) {
+                    showError("A kamrában már van $inPantryText, ezért ${formatAmount(addition.toBuy)} $unit került a listára.")
+                }
+            }.onFailure { showError("Az új tétel mentése nem sikerült.") }
         }
     }
 
@@ -359,6 +398,7 @@ class ShoppingListDetailViewModel : ViewModel() {
     private companion object {
         const val TAG = "ShoppingListDetail"
         const val AI_RETRY_CHECK_MS = 61_000L
+        const val STOCKS_TIMEOUT_MS = 5_000L
     }
 
     private fun ItemDto.toUi(list: ShoppingListOption) = ShoppingListItemUi(

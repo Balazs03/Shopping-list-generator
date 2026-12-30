@@ -74,6 +74,16 @@ class CookPlanTest {
     }
 
     @Test
+    fun `synonyms are matched - krumpli in recipe, burgonya in pantry`() {
+        val plan = planCooking(
+            ingredients = listOf(Ingredient("Krumpli", 500.0, "g")),
+            pantryItems = listOf(item("1", "Burgonya", 2.0, "kg"))
+        )
+        assertEquals(1.5, plan.deductions.single().newQuantity, 1e-6)
+        assertTrue(plan.missing.isEmpty())
+    }
+
+    @Test
     fun `not enough - item goes to zero and the rest is missing`() {
         val plan = planCooking(
             ingredients = listOf(Ingredient("Tojás", 4.0, "db")),

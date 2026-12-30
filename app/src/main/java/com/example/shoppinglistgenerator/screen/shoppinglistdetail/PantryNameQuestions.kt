@@ -12,7 +12,9 @@ import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
 data class PantryStock(
     val pantryId: String,
     val pantryName: String,
-    val items: List<ItemDto>
+    val items: List<ItemDto>,
+    /** Van más tagja is: ilyenkor saját bevásárlólistája van, különben a "Saját" lista tartozik hozzá. */
+    val isShared: Boolean = false
 )
 
 /**
@@ -27,6 +29,7 @@ data class PantryNameQuestion(
     val listItemName: String,
     val listQuantity: Double,
     val listUnit: String,
+    val pantryId: String,
     val pantryItemName: String,
     val pantryName: String,
     /** A kamrában lévő mennyiség a listán lévő tétel mértékegységében. */
@@ -40,8 +43,8 @@ data class PantryNameQuestion(
 /**
  * A kétes párok a listán lévő (még nem kipipált) tételek és a kamrák készlete között.
  *
- * - Kamra listájának tételét az adott kamrával, a saját lista tételét a felhasználó összes
- *   kamrájával vetjük össze.
+ * - Kamra listájának tételét az adott kamrával, a saját lista tételét csak a saját (nem közös)
+ *   kamrával vetjük össze, mert a közös kamrához a kamra listája tartozik.
  * - Csak a kétes párokra kérdezünk (a biztos egyezéseket és a már eldöntött párokat kihagyjuk).
  * - Csak átváltható mértékegységnél (pl. ml és dl), mert különben nem tudnánk levonni.
  */
@@ -68,7 +71,9 @@ fun findPantryNameQuestions(
     return open.flatMap { listItem ->
         val listKey = resolver.keyOf(listItem.name)
         val pantryId = listsById[listItem.listId]?.pantryId
-        val candidatePantries = if (pantryId != null) pantries.filter { it.pantryId == pantryId } else pantries
+        val candidatePantries = pantries.filter {
+            if (pantryId != null) it.pantryId == pantryId else !it.isShared
+        }
 
         candidatePantries.flatMap { pantry ->
             pantry.items
@@ -86,6 +91,7 @@ fun findPantryNameQuestions(
                         listItemName = listItem.name,
                         listQuantity = listItem.quantity,
                         listUnit = listItem.unit,
+                        pantryId = pantry.pantryId,
                         pantryItemName = items.first().name,
                         pantryName = pantry.pantryName,
                         pantryQuantity = quantity,

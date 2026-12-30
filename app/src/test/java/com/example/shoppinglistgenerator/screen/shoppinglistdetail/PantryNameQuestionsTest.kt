@@ -78,6 +78,33 @@ class PantryNameQuestionsTest {
     }
 
     @Test
+    fun sameItemInTwoPantries_questionsAreDistinguishedByPantry() {
+        // A képernyő a pantryId-t is a LazyColumn kulcsába teszi; azonos kulcsnál összeomlana
+        val questions = findPantryNameQuestions(
+            listItems = listOf(listItem("i1", "kókuszkrém", 500.0, "ml")),
+            lists = listOf(personal),
+            pantries = listOf(
+                stock("p1", "Saját kamra", pantryItem("kókuszkemr", 100.0, "ml")),
+                stock("p2", "Nyaraló", pantryItem("kókuszkemr", 200.0, "ml"))
+            )
+        )
+        assertEquals(listOf("p1", "p2"), questions.map { it.pantryId })
+    }
+
+    @Test
+    fun personalList_isNotComparedWithSharedPantry() {
+        val questions = findPantryNameQuestions(
+            listItems = listOf(listItem("i1", "kókuszkrém", 500.0, "ml")),
+            lists = listOf(personal, sharedList),
+            pantries = listOf(
+                stock("p1", "Saját kamra", pantryItem("kókuszkemr", 100.0, "ml")),
+                stock("p2", "Közös kamra", pantryItem("kókuszkemr", 200.0, "ml")).copy(isShared = true)
+            )
+        )
+        assertEquals(listOf("p1"), questions.map { it.pantryId })
+    }
+
+    @Test
     fun noQuestion_forSureMatches_unrelatedNames_purchasedItems_orIncompatibleUnits() {
         val pantries = listOf(
             stock("p1", "Saját kamra", pantryItem("lizst", 1.0, "kg"), pantryItem("kókuszkemr", 2.0, "db"))

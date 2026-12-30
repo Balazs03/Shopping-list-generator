@@ -3,6 +3,7 @@ package com.example.shoppinglistgenerator.model.repository
 import android.util.Log
 import com.example.shoppinglistgenerator.model.dto.ItemDto
 import com.example.shoppinglistgenerator.model.findPantryItemMerge
+import com.example.shoppinglistgenerator.model.planListConsumption
 import com.example.shoppinglistgenerator.model.dto.ShoppingListDto
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
@@ -31,6 +32,13 @@ data class ShoppingListOption(
         fun personal(userId: String) = ShoppingListOption(userId, null, "Saját")
         fun pantry(pantryId: String, pantryName: String) =
             ShoppingListOption("pantry_$pantryId", pantryId, pantryName)
+
+        /**
+         * Egy kamrához tartozó lista: a közös kamráé a kamra listája, a saját kamráé
+         * (aminek a felhasználón kívül nincs más tagja) a "Saját" lista, lásd [getAvailableLists].
+         */
+        fun forPantry(userId: String, pantryId: String, pantryName: String, isShared: Boolean) =
+            if (isShared) pantry(pantryId, pantryName) else personal(userId)
     }
 }
 
@@ -148,6 +156,49 @@ class ShoppingListRepository(
         // a feltöltés a háttérben (offline esetén a kapcsolat visszatérésekor) történik.
         batch.commit()
             .addOnFailureListener { Log.e(TAG, "A lista mentése a szerverre nem sikerült", it) }
+    }
+
+    /**
+     * A kamrába került alapanyagot levonja a lista még nem kipipált tételeiből: ugyanaz az
+     * alapanyag (név + szinonimák, átváltható mértékegység) ennyivel kevesebb kell. Ha egy tétel
+     * mennyisége 0-ra csökken, lekerül a listáról. A visszatérési érték a módosított tételek száma.
+     *
+     * Ha a lista még nem létezik, vagy nincs rajta ilyen tétel, nem történik semmi.
+     * Az írás nem várja meg a szervert (lásd [addItemsToList]).
+     */
+    suspend fun consumeFromList(
+        list: ShoppingListOption,
+        name: String,
+        quantity: Double,
+        unit: String
+    ): Result<Int> = runCatching {
+        val listRef = collection.document(list.listId)
+        val itemIds = listRef.get().await()
+            .toObject(ShoppingListDto::class.java)
+            ?.items
+            .orEmpty()
+        if (itemIds.isEmpty()) return@runCatching 0
+
+        val openItems = itemRepository.getItemsByIds(itemIds).getOrThrow().filter { !it.isPurchased }
+        val decisions = aliasRepository.getDecisions()
+        val changes = planListConsumption(
+            openItems, name, quantity, unit, decisions.confirmed, decisions.rejected
+        )
+        if (changes.isEmpty()) return@runCatching 0
+
+        val batch = db.batch()
+        for (change in changes) {
+            val itemRef = itemsCollection.document(change.item.itemId)
+            if (change.isRemoved) {
+                batch.update(listRef, "items", FieldValue.arrayRemove(change.item.itemId))
+                batch.delete(itemRef)
+            } else {
+                batch.update(itemRef, "quantity", change.newQuantity)
+            }
+        }
+        batch.commit()
+            .addOnFailureListener { Log.e(TAG, "A lista frissítése a szerveren nem sikerült", it) }
+        changes.size
     }
 
     /** Tétel törlése a listáról (ID eltávolítása a tömbből + az item dokumentum törlése). */

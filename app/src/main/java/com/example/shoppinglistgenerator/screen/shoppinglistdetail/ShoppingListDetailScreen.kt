@@ -26,11 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
@@ -43,7 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -78,21 +75,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
-import com.example.shoppinglistgenerator.screen.components.ChoiceOptionCard
 
 /**
  * Egyetlen bevásárlólista, ami a saját és a kamra tételeit együtt mutatja, mindegyiken
  * egy címkével (Saját / kamra neve). Felül szűrő: Mind / Saját / kamra (csak kamratagoknak).
- * Előrehaladás, Összes / Hiányzó szűrő, új tétel hozzáadása (kézzel vagy receptekből),
+ * Előrehaladás, Összes / Hiányzó szűrő, új tétel kézi hozzáadása,
  * meglévő tétel szerkesztése / törlése.
- *
- * [onAddFromRecipesClick] a cél lista kamra ID-ját kapja (null = saját lista).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShoppingListDetailScreen(
     onBackClick: () -> Unit = {},
-    onAddFromRecipesClick: (targetPantryId: String?) -> Unit = {},
     viewModel: ShoppingListDetailViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -101,7 +94,6 @@ fun ShoppingListDetailScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingListItemUi?>(null) }
     var deletingItem by remember { mutableStateOf<ShoppingListItemUi?>(null) }
-    var showRecipeTargetDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let {
@@ -209,7 +201,7 @@ fun ShoppingListDetailScreen(
                     // --- Kétes nevek a lista és a kamra között (pl. kókuszkrém / kókuszkemr) ---
                     items(
                         state.visibleQuestions,
-                        key = { "question-${it.listItemId}-${it.pantryKey}" }
+                        key = { "question-${it.listItemId}-${it.pantryId}-${it.pantryKey}" }
                     ) { question ->
                         PantryNameQuestionCard(
                             question = question,
@@ -271,41 +263,6 @@ fun ShoppingListDetailScreen(
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
-                    item {
-                        OutlinedButton(
-                            onClick = {
-                                val target = state.selectedList
-                                    ?: state.lists.singleOrNull()
-                                if (target != null) {
-                                    onAddFromRecipesClick(target.pantryId)
-                                } else {
-                                    // "Mind" szűrőnél meg kell kérdezni, melyik listára kerüljön
-                                    showRecipeTargetDialog = true
-                                }
-                            },
-                            enabled = state.lists.isNotEmpty(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            shape = RoundedCornerShape(28.dp),
-                            border = BorderStroke(1.dp, ShoppingListColors.Primary),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = ShoppingListColors.Primary
-                            )
-                        ) {
-                            Icon(
-                                Icons.Outlined.Book,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Receptekből",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -323,43 +280,6 @@ fun ShoppingListDetailScreen(
                 showAddDialog = false
             },
             onDismiss = { showAddDialog = false }
-        )
-    }
-
-    if (showRecipeTargetDialog) {
-        // Ugyanolyan felépítés, mint az "Elkészítem" kamraválasztója
-        AlertDialog(
-            onDismissRequest = { showRecipeTargetDialog = false },
-            icon = { Icon(imageVector = Icons.Outlined.ShoppingCart, contentDescription = null) },
-            title = { Text("Melyik listára kerüljenek?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "A kiválasztott receptek hiányzó alapanyagait erre a listára írjuk fel.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    state.lists.forEach { list ->
-                        ChoiceOptionCard(
-                            title = list.name,
-                            subtitle = if (list.isPersonal) {
-                                "Saját lista · csak te látod"
-                            } else {
-                                "Közös lista · a kamra minden tagja látja"
-                            },
-                            isPersonal = list.isPersonal,
-                            onClick = {
-                                showRecipeTargetDialog = false
-                                onAddFromRecipesClick(list.pantryId)
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showRecipeTargetDialog = false }) { Text("Mégse") }
-            }
         )
     }
 

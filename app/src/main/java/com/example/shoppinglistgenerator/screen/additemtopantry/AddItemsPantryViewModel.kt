@@ -8,6 +8,8 @@ import com.example.shoppinglistgenerator.model.dto.PantryDto
 import com.example.shoppinglistgenerator.model.repository.AuthRepository
 import com.example.shoppinglistgenerator.model.repository.ItemRepository
 import com.example.shoppinglistgenerator.model.repository.PantryRepository
+import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
+import com.example.shoppinglistgenerator.model.repository.ShoppingListRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,11 +43,16 @@ class AddItemsPantryViewModel(
     // Függvényként adjuk át, hogy a tesztekben Firebase nélkül is lecserélhető legyen
     private val currentUserId: suspend () -> String = { AuthRepository().ensureAuthenticated() },
     private val observePantries: (uid: String) -> Flow<List<PantryDto>> =
-        { PantryRepository().observePantriesForUser(it) }
+        { PantryRepository().observePantriesForUser(it) },
+    // A kamrába került tétel levonása a kamra bevásárlólistájáról (a levont tételek száma)
+    private val consumeFromShoppingList: suspend (list: ShoppingListOption, item: ItemDto) -> Result<Int> =
+        { list, item -> ShoppingListRepository().consumeFromList(list, item.name, item.quantity, item.unit) }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AddItemsPantryUiState())
     val uiState: StateFlow<AddItemsPantryUiState> = _uiState.asStateFlow()
+
+    private var userId: String? = null
 
     init {
         // A felhasználó valódi kamrái, élőben: ugyanaz a forrás, mint a kamrák képernyőn
@@ -56,6 +63,7 @@ class AddItemsPantryViewModel(
                 _uiState.update { it.copy(errorMessage = "Nem sikerült a bejelentkezés.") }
                 return@launch
             }
+            userId = uid
             observePantries(uid)
                 .catch { error ->
                     Log.e(TAG, "Kamrák betöltése sikertelen", error)
@@ -144,6 +152,9 @@ class AddItemsPantryViewModel(
             val result = itemRepository.createItem(newItem)
 
             result.onSuccess {
+                // A sikeres felvétel után a bevásárlólistán ennyivel kevesebb kell belőle.
+                // A navigáció (onSuccess) előtt, hogy a ViewModel megszűnése ne szakítsa meg.
+                removeFromShoppingList(newItem, currentState.selectedPantryId)
                 _uiState.update { it.copy(isLoading = false, isSuccess = true) }
                 onSuccess()
             }.onFailure { exception ->
@@ -155,6 +166,15 @@ class AddItemsPantryViewModel(
                 }
             }
         }
+    }
+
+    /** A hiba nem akadályozza a kamrába felvételt, csak naplózzuk. */
+    private suspend fun removeFromShoppingList(item: ItemDto, pantryId: String) {
+        val uid = userId ?: return
+        val pantry = _uiState.value.availablePantries.find { it.id == pantryId } ?: return
+        val list = ShoppingListOption.forPantry(uid, pantry.id, pantry.name, pantry.isShared)
+        consumeFromShoppingList(list, item)
+            .onFailure { Log.w(TAG, "A bevásárlólista frissítése nem sikerült", it) }
     }
 
     fun clearError() {
