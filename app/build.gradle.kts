@@ -68,5 +68,9 @@ dependencies {
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.storage)
     implementation(libs.firebase.auth) // Hitelesítéshez
+    implementation(libs.firebase.ai) // Gemini (hozzávalónevek egyeztetése)
+    implementation(libs.firebase.appcheck)
+    implementation(libs.firebase.appcheck.playintegrity) // App Check éles buildben
+    debugImplementation(libs.firebase.appcheck.debug) // App Check emulátoron / debug buildben
     implementation(libs.kotlinx.coroutines.play.services)
 }

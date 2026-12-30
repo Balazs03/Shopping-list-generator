@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -205,6 +206,17 @@ fun ShoppingListDetailScreen(
                         )
                     }
 
+                    // --- Kétes nevek a lista és a kamra között (pl. kókuszkrém / kókuszkemr) ---
+                    items(
+                        state.visibleQuestions,
+                        key = { "question-${it.listItemId}-${it.pantryKey}" }
+                    ) { question ->
+                        PantryNameQuestionCard(
+                            question = question,
+                            onAnswer = { same -> viewModel.onPantryNameAnswered(question, same) }
+                        )
+                    }
+
                     item { ShoppingSectionTitle("Kipipálható elemek") }
 
                     // --- Tételek ---
@@ -385,6 +397,72 @@ fun ShoppingListDetailScreen(
                 editingItem = null
             }
         )
+    }
+}
+
+/**
+ * Kérdés: a listán lévő tétel ugyanaz-e, mint egy hasonló nevű kamratétel.
+ * "Igen" esetén a listán lévő mennyiség a kamrában lévővel csökken.
+ */
+@Composable
+private fun PantryNameQuestionCard(
+    question: PantryNameQuestion,
+    onAnswer: (same: Boolean) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = ShoppingListColors.PrimaryContainer.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, ShoppingListColors.Primary.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 4.dp)
+        ) {
+            Text(
+                text = "Ugyanaz a kettő?",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = ShoppingListColors.OnSurface
+            )
+            Text(
+                text = "„${question.listItemName}” (listán, ${formatAmount(question.listQuantity)} ${question.listUnit})",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ShoppingListColors.OnSurfaceVariant
+            )
+            Text(
+                text = "„${question.pantryItemName}” (${question.pantryName}, ${formatAmount(question.pantryQuantity)} ${question.listUnit})",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ShoppingListColors.OnSurfaceVariant
+            )
+            AiOpinionText(question.aiOpinion)
+            Text(
+                text = if (question.pantryQuantity >= question.listQuantity) {
+                    "Ha igen, a kamrában van elég, és a tétel lekerül a listáról."
+                } else {
+                    "Ha igen, a listán ${formatAmount(question.listQuantity - question.pantryQuantity)} " +
+                        "${question.listUnit} marad."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = ShoppingListColors.OnSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = { onAnswer(false) }) {
+                    Text("Nem", color = ShoppingListColors.OnSurfaceVariant)
+                }
+                TextButton(onClick = { onAnswer(true) }) {
+                    Text(
+                        "Igen, ugyanaz",
+                        fontWeight = FontWeight.SemiBold,
+                        color = ShoppingListColors.Primary
+                    )
+                }
+            }
+        }
     }
 }
 

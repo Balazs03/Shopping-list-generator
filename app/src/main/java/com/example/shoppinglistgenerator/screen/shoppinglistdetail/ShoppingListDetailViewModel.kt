@@ -1,13 +1,20 @@
 package com.example.shoppinglistgenerator.screen.shoppinglistdetail
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.shoppinglistgenerator.model.IngredientNames
 import com.example.shoppinglistgenerator.model.dto.ItemDto
+import com.example.shoppinglistgenerator.screen.createshoppinglist.IngredientAiCache
 import com.example.shoppinglistgenerator.model.repository.AuthRepository
+import com.example.shoppinglistgenerator.model.repository.IngredientAliasRepository
 import com.example.shoppinglistgenerator.model.repository.ItemRepository
+import com.example.shoppinglistgenerator.model.repository.NameDecisions
+import com.example.shoppinglistgenerator.model.repository.PantryRepository
 import com.example.shoppinglistgenerator.model.repository.ShoppingListOption
 import com.example.shoppinglistgenerator.model.repository.ShoppingListRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,8 +52,14 @@ data class ShoppingListDetailUiState(
     val items: List<ShoppingListItemUi> = emptyList(),
     /** false = "Összes", true = "Hiányzó" (még nem kipipált) tételek. */
     val showOnlyRemaining: Boolean = false,
+    /** Kétes névpárok a lista és a kamra között (pl. kókuszkrém / kókuszkemr), amikre rákérdezünk. */
+    val pantryNameQuestions: List<PantryNameQuestion> = emptyList(),
     val errorMessage: String? = null
 ) {
+    /** A lista szűrő szerinti kérdések. */
+    val visibleQuestions: List<PantryNameQuestion>
+        get() = if (selectedListId == null) pantryNameQuestions else pantryNameQuestions.filter { it.listId == selectedListId }
+
     val hasMultipleLists: Boolean
         get() = lists.size > 1
 
@@ -76,15 +90,140 @@ class ShoppingListDetailViewModel : ViewModel() {
     private val shoppingListRepository = ShoppingListRepository()
     private val itemRepository = ItemRepository()
     private val authRepository = AuthRepository()
+    private val pantryRepository = PantryRepository()
+    private val aliasRepository = IngredientAliasRepository()
 
     private val _uiState = MutableStateFlow(ShoppingListDetailUiState())
     val uiState: StateFlow<ShoppingListDetailUiState> = _uiState.asStateFlow()
 
     private var userId: String? = null
 
+    /** A felhasználó kamráinak készlete (valós időben), a kérdésekhez. */
+    private var pantryStocks: List<PantryStock> = emptyList()
+
+    /** A névpárokra adott döntések (Firestore-ból). */
+    private var decisions = NameDecisions()
+
+    /** Az AI válaszai nevenként (Firestore-ban gyorsítótárazva, minden nevet csak egyszer kérdezünk). */
+    private val aiCache = IngredientAiCache(aliasRepository)
+    private var aiReady = false
+    private var aiRunning = false
+
     init {
         loadLists()
         observeAllLists()
+        observePantries()
+    }
+
+    /**
+     * A kamrák készletének figyelése, hogy a listán lévő tételeket össze lehessen vetni vele
+     * (pl. "kókuszkrém" a listán, "kókuszkemr" a kamrában: rákérdezünk).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observePantries() {
+        viewModelScope.launch {
+            val uid = runCatching { authRepository.ensureAuthenticated() }.getOrNull() ?: return@launch
+            decisions = aliasRepository.getDecisions()
+            aiCache.load()
+            aiReady = true
+
+            pantryRepository.observePantriesForUser(uid)
+                .flatMapLatest { pantries ->
+                    if (pantries.isEmpty()) {
+                        flowOf(emptyList())
+                    } else {
+                        combine(
+                            pantries.map { pantry ->
+                                itemRepository.observeItemsByPantry(pantry.pantryId)
+                                    .map { items -> PantryStock(pantry.pantryId, pantry.name, items) }
+                            }
+                        ) { it.toList() }
+                    }
+                }
+                .catch { Log.w(TAG, "A kamrák készlete nem tölthető be", it) }
+                .collect { stocks ->
+                    pantryStocks = stocks
+                    recomputeQuestions()
+                }
+        }
+    }
+
+    private fun recomputeQuestions() {
+        _uiState.update { state ->
+            state.copy(
+                pantryNameQuestions = findPantryNameQuestions(
+                    listItems = state.items,
+                    lists = state.lists,
+                    pantries = pantryStocks,
+                    decisions = decisions,
+                    aiProducts = aiCache.snapshot
+                )
+            )
+        }
+        Log.d(
+            TAG,
+            "Névkérdések: " + _uiState.value.pantryNameQuestions.joinToString {
+                "${it.listItemName} ~ ${it.pantryItemName} (AI: ${it.aiOpinion})"
+            }
+        )
+        askAiAboutNewNames()
+    }
+
+    /**
+     * A listán (még nem kipipált) és a kamrákban lévő, az AI által még nem látott nevek
+     * elküldése az AI-nak. Az AI a szinonimák mellett a rokon termékeket is megadja
+     * (pl. barack -> sárgabarack), így ezekre is rá tudunk kérdezni.
+     */
+    private fun askAiAboutNewNames() {
+        if (!aiReady || aiRunning) return
+        val names = _uiState.value.items.filter { !it.purchased }.map { it.name } +
+            pantryStocks.flatMap { stock -> stock.items.map { it.name } }
+        val keys = names.map { IngredientNames.canonicalKey(it) }.filter { it.isNotEmpty() }.toSet()
+        if (!aiCache.hasUnknown(keys)) return
+
+        aiRunning = true
+        viewModelScope.launch {
+            val changed = aiCache.fetchMissing(keys, viewModelScope)
+            aiRunning = false
+            // Újraszámolás: az új válaszok kérdéseket hozhatnak, és közben új nevek is jöhettek
+            if (changed) {
+                recomputeQuestions()
+            } else {
+                askAiAboutNewNames()
+                // Sikertelen hívás után kicsit később magától is újrapróbálja
+                delay(AI_RETRY_CHECK_MS)
+                askAiAboutNewNames()
+            }
+        }
+    }
+
+    /**
+     * Válasz egy kérdésre. "Igen" esetén a listán lévő mennyiség a kamrában lévővel csökken,
+     * és ha elég van otthon, a tétel lekerül a listáról. A döntés elmentődik, így máskor
+     * (és a főzésnél, receptek hozzáadásánál is) már automatikusan egyezik a két név.
+     */
+    fun onPantryNameAnswered(question: PantryNameQuestion, same: Boolean) {
+        val pair: Set<Set<String>> = setOf(setOf(question.listKey, question.pantryKey))
+        decisions = if (same) {
+            NameDecisions(decisions.confirmed + pair, decisions.rejected - pair)
+        } else {
+            NameDecisions(decisions.confirmed - pair, decisions.rejected + pair)
+        }
+        recomputeQuestions()
+
+        viewModelScope.launch {
+            aliasRepository.save(question.listKey, question.pantryKey, same, userId)
+                .onFailure { Log.w(TAG, "A névpár mentése nem sikerült", it) }
+            if (!same) return@launch
+
+            val remaining = Math.round((question.listQuantity - question.pantryQuantity) * 1000) / 1000.0
+            val result = if (remaining <= 0.0) {
+                shoppingListRepository.removeItem(question.listId, question.listItemId)
+            } else {
+                itemRepository.updateItem(question.listItemId, question.listItemName, remaining, question.listUnit)
+            }
+            result.onFailure { showError("A lista frissítése nem sikerült.") }
+        }
     }
 
     private fun loadLists() {
@@ -104,6 +243,7 @@ class ShoppingListDetailViewModel : ViewModel() {
                     selectedListId = state.selectedListId?.takeIf { id -> lists.any { it.listId == id } }
                 )
             }
+            recomputeQuestions()
         }
     }
 
@@ -136,6 +276,7 @@ class ShoppingListDetailViewModel : ViewModel() {
                             )
                         )
                     }
+                    recomputeQuestions()
                 }
         }
     }
@@ -213,6 +354,11 @@ class ShoppingListDetailViewModel : ViewModel() {
 
     private fun showError(message: String) {
         _uiState.update { it.copy(errorMessage = message) }
+    }
+
+    private companion object {
+        const val TAG = "ShoppingListDetail"
+        const val AI_RETRY_CHECK_MS = 61_000L
     }
 
     private fun ItemDto.toUi(list: ShoppingListOption) = ShoppingListItemUi(

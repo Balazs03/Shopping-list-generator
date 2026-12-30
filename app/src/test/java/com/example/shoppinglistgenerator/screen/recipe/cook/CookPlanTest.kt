@@ -24,6 +24,47 @@ class CookPlanTest {
     }
 
     @Test
+    fun `misspelled pantry names still match the recipe`() {
+        // Receptben: liszt, kókusztej; kamrában elírva: lizst, kókusztje (más egységben is)
+        val plan = planCooking(
+            ingredients = listOf(Ingredient("liszt", 500.0, "g"), Ingredient("kókusztej", 4.0, "dl")),
+            pantryItems = listOf(item("1", "lizst", 1.0, "kg"), item("2", "kókusztje", 400.0, "ml"))
+        )
+        assertTrue(plan.missing.isEmpty())
+        assertEquals(0.5, plan.deductions.first { it.item.itemId == "1" }.newQuantity, 1e-6)
+        assertEquals(0.0, plan.deductions.first { it.item.itemId == "2" }.newQuantity, 1e-6)
+    }
+
+    @Test
+    fun `synonym matches pantry item`() {
+        val plan = planCooking(
+            ingredients = listOf(Ingredient("krumpli", 1.0, "kg")),
+            pantryItems = listOf(item("1", "Burgonya", 2.0, "kg"))
+        )
+        assertTrue(plan.missing.isEmpty())
+    }
+
+    @Test
+    fun `similar but different products do not match`() {
+        val plan = planCooking(
+            ingredients = listOf(Ingredient("borsó", 200.0, "g")),
+            pantryItems = listOf(item("1", "bors", 50.0, "g"))
+        )
+        assertEquals(1, plan.missing.size)
+        assertTrue(plan.deductions.isEmpty())
+    }
+
+    @Test
+    fun `uncertain pair matches only after the user confirmed it`() {
+        val ingredients = listOf(Ingredient("cukini", 1.0, "db"))
+        val pantry = listOf(item("1", "cukkini", 2.0, "db"))
+        assertEquals(1, planCooking(ingredients, pantry).missing.size)
+
+        val confirmed = planCooking(ingredients, pantry, confirmed = setOf(setOf("cukini", "cukkini")))
+        assertTrue(confirmed.missing.isEmpty())
+    }
+
+    @Test
     fun `name matching ignores case and surrounding spaces`() {
         val plan = planCooking(
             ingredients = listOf(Ingredient("  fokhagyma ", 2.0, "db")),

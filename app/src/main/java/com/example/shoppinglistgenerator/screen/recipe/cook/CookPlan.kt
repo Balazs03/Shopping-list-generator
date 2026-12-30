@@ -1,6 +1,7 @@
 package com.example.shoppinglistgenerator.screen.recipe.cook
 
 import com.example.shoppinglistgenerator.model.Ingredient
+import com.example.shoppinglistgenerator.model.IngredientNameResolver
 import com.example.shoppinglistgenerator.model.convertUnit
 import com.example.shoppinglistgenerator.model.dto.ItemDto
 
@@ -27,26 +28,41 @@ data class CookPlan(
 /**
  * Kiszámolja, mit kell levonni a kamrából a recept elkészítéséhez.
  *
- * - A hozzávalót név alapján (kis/nagybetű és szóközök nélkül) párosítjuk a kamratételekhez.
+ * - A hozzávalót név alapján párosítjuk a kamratételekhez, az [IngredientNameResolver]-rel:
+ *   kis/nagybetű, ékezet, szinonimák (krumpli = burgonya) és biztos elírások (liszt = listz)
+ *   nem számítanak. A felhasználó által korábban eldöntött párokat ([confirmed] / [rejected])
+ *   is figyelembe vesszük; a kétes párokat itt különbözőnek tekintjük.
  * - Átváltható mértékegységeknél (g/dkg/kg, ml/cl/dl/l, ek/tk/csipet) átváltunk, máskülönben egyezniük kell.
  * - A vizet kihagyjuk: csapvíz, nem kell a kamrában tartani vagy megvenni.
  * - A tojássárgáját és a tojásfehérjét egész tojásként keressük (lásd [mergeEggParts]).
  * - Ha nincs elég, a tétel 0-ra csökken (a kamra listája ezt "elfogyott"-ként jelzi),
  *   a hiányzó rész pedig a [CookPlan.missing] listába kerül.
  */
-fun planCooking(ingredients: List<Ingredient>, pantryItems: List<ItemDto>): CookPlan {
+fun planCooking(
+    ingredients: List<Ingredient>,
+    pantryItems: List<ItemDto>,
+    confirmed: Set<Set<String>> = emptySet(),
+    rejected: Set<Set<String>> = emptySet()
+): CookPlan {
     // Tételenként a még meglévő mennyiség, hogy két azonos hozzávaló ne vonja le kétszer ugyanazt
     val remaining = pantryItems.associate { it.itemId to it.quantity }.toMutableMap()
     val missing = mutableListOf<MissingIngredient>()
 
-    for (ingredient in mergeEggParts(ingredients)) {
+    val merged = mergeEggParts(ingredients)
+    val names = IngredientNameResolver(
+        names = merged.map { it.name } + pantryItems.map { it.name },
+        confirmed = confirmed,
+        rejected = rejected
+    )
+
+    for (ingredient in merged) {
         if (ingredient.quantity <= 0.0 || ingredient.name.normalized() == WATER) continue
         // Minden számolás a recept mértékegységében történik
         var stillNeeded = ingredient.quantity
 
+        val key = names.keyOf(ingredient.name)
         val candidates = pantryItems.filter {
-            it.name.normalized() == ingredient.name.normalized() &&
-                convertUnit(1.0, it.unit, ingredient.unit) != null
+            names.keyOf(it.name) == key && convertUnit(1.0, it.unit, ingredient.unit) != null
         }
         for (item in candidates) {
             if (stillNeeded <= EPSILON) break

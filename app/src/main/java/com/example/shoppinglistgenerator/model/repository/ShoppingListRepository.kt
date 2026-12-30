@@ -38,7 +38,8 @@ class ShoppingListRepository(
     private val db: FirebaseFirestore = Firebase.firestore,
     private val itemRepository: ItemRepository = ItemRepository { db },
     private val userRepository: UserRepository = UserRepository(db),
-    private val pantryRepository: PantryRepository = PantryRepository { db }
+    private val pantryRepository: PantryRepository = PantryRepository { db },
+    private val aliasRepository: IngredientAliasRepository = IngredientAliasRepository(db)
 ) {
     private val collection = db.collection("shopping_lists")
     private val itemsCollection = db.collection("items")
@@ -94,15 +95,23 @@ class ShoppingListRepository(
         // Újonnan létrehozandó tételek (előre kiosztott ID-val)
         val toCreate = mutableListOf<ItemDto>()
 
+        // A felhasználók döntései az elírt / szinonim nevekről (pl. cukkini = cukini)
+        val decisions = aliasRepository.getDecisions()
+
         // Azonos nevű, átváltható egységű (g/dkg/kg, ml/cl/dl/l, ek/tk...) tételeket összevonjuk:
         // előbb a listán lévő nyitott tétellel, utána az ebben a hozzáadásban már szereplővel.
+        // Az "azonos név" elírást és szinonimát is jelenthet (liszt = listz, krumpli = burgonya).
         for (item in newItems) {
-            val toExisting = findPantryItemMerge(openItems, item.name, item.quantity, item.unit)
+            val toExisting = findPantryItemMerge(
+                openItems, item.name, item.quantity, item.unit, decisions.confirmed, decisions.rejected
+            )
             if (toExisting != null) {
                 increments.merge(toExisting.target.itemId, toExisting.addedQuantity, Double::plus)
                 continue
             }
-            val toNew = findPantryItemMerge(toCreate, item.name, item.quantity, item.unit)
+            val toNew = findPantryItemMerge(
+                toCreate, item.name, item.quantity, item.unit, decisions.confirmed, decisions.rejected
+            )
             if (toNew != null) {
                 val index = toCreate.indexOfFirst { it.itemId == toNew.target.itemId }
                 toCreate[index] = toNew.target.copy(quantity = toNew.target.quantity + toNew.addedQuantity)

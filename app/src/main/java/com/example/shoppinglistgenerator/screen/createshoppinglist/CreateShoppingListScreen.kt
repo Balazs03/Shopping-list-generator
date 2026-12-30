@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.shoppinglistgenerator.model.MergeSuggestion
+import com.example.shoppinglistgenerator.screen.shoppinglistdetail.AiOpinionText
 import com.example.shoppinglistgenerator.screen.shoppinglistdetail.ShoppingListColors
 import com.example.shoppinglistgenerator.screen.shoppinglistdetail.ShoppingPrimaryButton
 import com.example.shoppinglistgenerator.screen.shoppinglistdetail.ShoppingSectionTitle
@@ -234,6 +236,32 @@ fun CreateShoppingListScreen(
                             )
                         }
                     } else {
+                        if (state.aiChecking) {
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = ShoppingListColors.Primary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Az AI ellenőrzi a hozzávalóneveket…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ShoppingListColors.OnSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        items(
+                            state.mergeSuggestions,
+                            key = { "merge-${it.keyA}-${it.keyB}" }
+                        ) { suggestion ->
+                            MergeSuggestionCard(
+                                suggestion = suggestion,
+                                onAnswer = { same -> viewModel.onMergeAnswered(suggestion, same) }
+                            )
+                        }
                         item { IngredientTable(rows = state.rows) }
                         item {
                             val missing = state.missingRows
@@ -443,6 +471,49 @@ private fun IngredientTable(rows: List<IngredientRowUi>) {
                         color = ShoppingListColors.OnSurface,
                         textAlign = TextAlign.End,
                         modifier = Modifier.width(76.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Rákérdezés egy kétes névpárra (pl. "cukkini" / "cukini"). */
+@Composable
+private fun MergeSuggestionCard(
+    suggestion: MergeSuggestion,
+    onAnswer: (same: Boolean) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = ShoppingListColors.PrimaryContainer.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, ShoppingListColors.Primary.copy(alpha = 0.4f))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 4.dp)) {
+            Text(
+                text = "Ugyanaz a két alapanyag?",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = ShoppingListColors.OnSurface
+            )
+            Text(
+                text = "„${suggestion.nameA}” és „${suggestion.nameB}”",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ShoppingListColors.OnSurfaceVariant
+            )
+            AiOpinionText(suggestion.aiOpinion)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = { onAnswer(false) }) {
+                    Text("Nem", color = ShoppingListColors.OnSurfaceVariant)
+                }
+                TextButton(onClick = { onAnswer(true) }) {
+                    Text(
+                        "Igen, összevonom",
+                        fontWeight = FontWeight.SemiBold,
+                        color = ShoppingListColors.Primary
                     )
                 }
             }
