@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -536,8 +537,11 @@ private fun ShoppingItemRow(
             text = item.unit,
             fontSize = 12.sp,
             color = ShoppingListColors.OnSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            // Legalább ennyi, de a hosszabb egység (csipet, csomag) is egy sorban férjen el
             modifier = Modifier
-                .width(28.dp)
+                .widthIn(min = 28.dp)
                 .padding(start = 4.dp)
         )
         IconButton(onClick = onEditClick) {

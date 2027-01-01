@@ -77,6 +77,9 @@ fun PantryDetailContent(
 
     val isLimitReached = pantries.size >= 2
 
+    // A törlésre kijelölt kamra; amíg nem null, a megerősítő ablak látszik
+    var pantryToDelete by remember { mutableStateOf<PantryUiItem?>(null) }
+
     Scaffold(
         containerColor = backgroundColor
     ) { padding ->
@@ -148,7 +151,7 @@ fun PantryDetailContent(
                         joinCode = pantry.joinCode,
                         onOpen = { onOpenPantry(pantry.id) },
                         onAction = {
-                            if (pantry.isOwner) onDeletePantry(pantry.id)
+                            if (pantry.isOwner) pantryToDelete = pantry
                             else onLeavePantry(pantry.id)
                         },
                         badgeGreenBg = badgeGreenBg,
@@ -243,6 +246,50 @@ fun PantryDetailContent(
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
+
+    pantryToDelete?.let { pantry ->
+        DeletePantryDialog(
+            pantry = pantry,
+            confirmColor = deleteRedText,
+            onConfirm = {
+                pantryToDelete = null
+                onDeletePantry(pantry.id)
+            },
+            onDismiss = { pantryToDelete = null }
+        )
+    }
+}
+
+@Composable
+private fun DeletePantryDialog(
+    pantry: PantryUiItem,
+    confirmColor: Color,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sharedWarning = if (pantry.memberCount > 1) {
+        " A kamra mind a ${pantry.memberCount} tagnál megszűnik."
+    } else {
+        ""
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kamra törlése") },
+        text = {
+            Text("Biztosan törlöd a(z) „${pantry.name}” kamrát?$sharedWarning Ez nem vonható vissza.")
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Törlés", color = confirmColor)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Mégse")
+            }
+        }
+    )
 }
 
 @Composable
