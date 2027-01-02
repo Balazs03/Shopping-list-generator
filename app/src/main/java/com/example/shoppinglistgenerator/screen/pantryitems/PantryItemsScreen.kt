@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -351,8 +352,11 @@ private fun ItemRow(
             text = item.unit,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            // Legalább ennyi, de a hosszabb egység (csipet, csomag) is egy sorban férjen el
             modifier = Modifier
-                .width(36.dp)
+                .widthIn(min = 36.dp)
                 .padding(start = 8.dp)
         )
         IconButton(onClick = onClick) {
